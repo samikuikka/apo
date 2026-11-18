@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import {
   Calendar,
   FlaskConical,
+  LayoutGrid,
   Layers,
   Waypoints,
 } from "lucide-react";
@@ -57,6 +58,12 @@ const dashboardIAGroups: DashboardIAGroup[] = [
         href: "/schedules",
         icon: Calendar,
         description: "Automated recurring task execution",
+      },
+      {
+        label: "Failure Groups",
+        href: "/failure-groups",
+        icon: LayoutGrid,
+        description: "Failed runs clustered into named modes",
       },
     ],
   },

@@ -2229,3 +2229,50 @@ class InstallationStateDB(SQLModel, table=True):
     id: str = Field(primary_key=True, default="installation")
     initialized_at: datetime | None = Field(default=None)
     initial_user_id: str | None = Field(default=None)
+
+
+class FailureGroupingSettingsDB(SQLModel, table=True):
+    """Per-project failure-grouping configuration.
+
+    Off by default: no model is ever called until a project member stores a
+    key here and presses Refresh. The key is write-only through the API
+    (reads expose only ``has_key``); it bills every summarize/embed/name call
+    for this project.
+    """
+
+    __tablename__: ClassVar[str] = "failure_grouping_settings"
+
+    project: str = Field(primary_key=True)
+    enabled: bool = Field(default=False)
+    enabled_at: datetime | None = Field(
+        default=None, sa_column=Column(UTCDateTime, nullable=True)
+    )
+    base_url: str = Field(default="https://openrouter.ai/api/v1")
+    api_key: str | None = Field(default=None)
+    summary_model: str = Field(default="deepseek/deepseek-v4.1-flash")
+    embedding_model: str = Field(default="openai/text-embedding-3-small")
+    updated_by_user_id: str | None = Field(default=None)
+    updated_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc),
+        sa_column=Column(UTCDateTime, server_default=func.now()),
+    )
+
+
+class FailureGroupingStateDB(SQLModel, table=True):
+    """Latest failure-grouping result for a project (one row, replaced on refresh).
+
+    ``groups_json`` holds the whole result: named modes with member run
+    summaries, outlier run ids, and the models/threshold used.
+    ``summaries_json`` is the spend guard: a behavior-input hash to
+    {summary, embedding} cache so unchanged runs are not re-billed on later
+    refreshes.
+    """
+
+    __tablename__: ClassVar[str] = "failure_grouping_state"
+
+    project: str = Field(primary_key=True)
+    status: str = Field(default="idle")  # idle | running | ready | error
+    error: str | None = Field(default=None, sa_column=Column(Text))
+    refreshed_at: datetime | None = Field(default=None, sa_column=Column(UTCDateTime))
+    groups_json: dict[str, JsonValue] = Field(default_factory=dict, sa_column=Column(JSON))
+    summaries_json: dict[str, JsonValue] = Field(default_factory=dict, sa_column=Column(JSON))

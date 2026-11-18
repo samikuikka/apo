@@ -1,0 +1,41 @@
+import { getFlagValue, parseArgs } from "../lib/args.ts";
+import { resolveConfig } from "../lib/config.ts";
+import { formatJson } from "../lib/format.ts";
+import { apiGet } from "../lib/api.ts";
+import { reportCommandError } from "../lib/command-error.ts";
+import {
+  failureGroupingPath,
+  printGroupingState,
+  type FailureGroupingState,
+} from "../lib/failure-groups.ts";
+
+export async function run(argv: string[]): Promise<number> {
+  const { flags } = parseArgs(argv);
+  const config = resolveConfig(flags);
+
+  const projectId = getFlagValue(flags, "project") ?? config.projectId;
+  if (!projectId) {
+    console.error("--project or a saved project is required");
+    return 1;
+  }
+
+  let state: FailureGroupingState;
+  try {
+    state = await apiGet<FailureGroupingState>(
+      config.backendUrl,
+      failureGroupingPath(projectId),
+      undefined,
+      config,
+    );
+  } catch (error) {
+    return reportCommandError(error, config.backendUrl);
+  }
+
+  if (config.json) {
+    console.log(formatJson(state));
+    return state.status === "error" ? 1 : 0;
+  }
+
+  printGroupingState(state);
+  return state.status === "error" ? 1 : 0;
+}

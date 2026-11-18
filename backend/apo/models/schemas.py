@@ -2100,3 +2100,76 @@ class UpdateProjectTaskSourceRequest(SQLModel):
     subpath: str | None = None
     filesystem_path: str | None = None
     demo_seed_id: str | None = None
+
+
+class FailureGroupingSettings(SQLModel):
+    """Failure-grouping settings; the API key is write-only (``has_key``)."""
+
+    project: str
+    enabled: bool
+    enabled_at: str | None = None
+    base_url: str
+    summary_model: str
+    embedding_model: str
+    has_key: bool
+
+
+class UpdateFailureGroupingSettingsRequest(SQLModel):
+    """Request body for ``PUT /v1/projects/{id}/failure-grouping/settings``."""
+
+    model_config = {"extra": "forbid"}
+
+    enabled: bool | None = None
+    base_url: str | None = None
+    api_key: str | None = None
+    summary_model: str | None = None
+    embedding_model: str | None = None
+
+
+class RefreshFailureGroupingRequest(SQLModel):
+    """Scope for a manual refresh or dry-run preview.
+
+    With no backfill fields set, only failed runs from ``enabled_at`` onward
+    are included. Setting ``since``, ``last``, ``batch_id``, or ``run_ids``
+    explicitly pulls in older failed runs, always bounded by ``limit``.
+    """
+
+    model_config = {"extra": "forbid"}
+
+    since: datetime | None = None
+    last: int | None = Field(default=None, ge=1, le=1000)
+    batch_id: str | None = None
+    run_ids: list[str] | None = None
+    limit: int = Field(default=200, ge=1, le=1000)
+
+
+class FailureGroupingPreview(SQLModel):
+    """Dry-run count before spending tokens on a scoped refresh."""
+
+    project: str
+    matched_runs: int
+    cached_runs: int
+    uncached_runs: int
+    limit: int
+    truncated: bool
+    scope: str
+
+
+class FailureGroupingGroups(SQLModel):
+    """The refresh result rendered for the dashboard."""
+
+    model: str
+    embedding_model: str
+    threshold: float
+    groups: list[JsonMap]
+    outliers: list[str]
+
+
+class FailureGroupingState(SQLModel):
+    """Status plus the latest groups for a project."""
+
+    project: str
+    status: str  # idle | running | ready | error
+    error: str | None = None
+    refreshed_at: str | None = None
+    result: FailureGroupingGroups | None = None

@@ -601,6 +601,57 @@ const commands: Record<string, CommandEntry> = {
     ],
     note: "Requires backend auth. Supports --json. Webhook actions: the signing secret is printed once. GitHub actions: the server needs AUTOMATION_TOKEN_ENCRYPTION_KEY configured.",
   },
+  "failure-groups config": {
+    handler: loadCommand("failure-groups-config"),
+    help: "Show or configure failure grouping (on/off toggle, API key, models)",
+    options: [
+      ["--enable", "Turn failure grouping on for this project"],
+      ["--disable", "Turn failure grouping off for this project"],
+      ["--from-env", "Read the model API key from OPENROUTER_API_KEY (env or .env files)"],
+      ["--key-env <var>", "Read the model API key from this env variable (env or .env files)"],
+      ["--model-key <key>", "Model provider API key (prefer --from-env so the key stays out of shell history)"],
+      ["--base-url <url>", "OpenAI-compatible base URL (default: https://openrouter.ai/api/v1)"],
+      ["--summary-model <id>", "Summary and naming model ID"],
+      ["--embedding-model <id>", "Embedding model ID"],
+    ],
+    examples: [
+      "apo failure-groups config",
+      "apo failure-groups config --enable --from-env",
+      "apo failure-groups config --enable --key-env OPENAI_API_KEY --base-url https://api.openai.com/v1",
+      "apo failure-groups config --disable",
+    ],
+    note: "Nothing calls a model until grouping is enabled and you run 'apo failure-groups refresh'. The model key is write-only and never printed back. Supports --json.",
+  },
+  "failure-groups refresh": {
+    handler: loadCommand("failure-groups-refresh"),
+    help: "Cluster failed runs into named failure modes (supports explicit backfill scopes)",
+    options: [
+      ["--last <n>", "Backfill the last N failed runs (1-1000)"],
+      ["--since <when>", "Backfill failed runs since a duration (7d, 24h) or ISO date"],
+      ["--batch <id>", "Backfill failed runs from a specific batch ID"],
+      ["--runs <id,...>", "Backfill specific failed run IDs (comma-separated or repeatable)"],
+      ["--limit <n>", "Safety cap on runs processed (default: 200, max: 1000)"],
+      ["--dry-run", "Show matched/cached/new run counts without spending tokens"],
+      ["--wait", "Wait for the background refresh to finish and print the groups"],
+    ],
+    examples: [
+      "apo failure-groups refresh --wait",
+      "apo failure-groups refresh --last 50 --dry-run",
+      "apo failure-groups refresh --since 7d --wait",
+      "apo failure-groups refresh --batch batch_123 --wait",
+      "apo failure-groups refresh --runs run_a,run_b --wait",
+    ],
+    note: "Without backfill flags, only failed runs since grouping was enabled are included. Pass --last, --since, --batch, or --runs to explicitly backfill older runs. Cached summaries are never re-billed. Supports --json.",
+  },
+  "failure-groups show": {
+    handler: loadCommand("failure-groups-show"),
+    help: "Show the latest failure groups for this project",
+    examples: [
+      "apo failure-groups show",
+      "apo failure-groups show --json",
+    ],
+    note: "Requires backend auth. Supports --json.",
+  },
 };
 
 function loadCommand(name: string): CommandHandler {
