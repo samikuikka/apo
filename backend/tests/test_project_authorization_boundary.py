@@ -1248,6 +1248,15 @@ _ROUTE_MODULE_AUDIT: dict[str, tuple[str, list[tuple[str, str]]]] = {
             )
         ],
     ),
+    "failure_grouping": (
+        "project",
+        [
+            (
+                "tests/test_failure_grouping.py",
+                "test_non_member_denied_all_failure_grouping_routes",
+            )
+        ],
+    ),
     "health": ("public", []),
     "ingestion": (
         "project",

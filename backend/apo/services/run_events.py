@@ -195,6 +195,39 @@ def emit_task_run_event(project: str, task_run: AgentTaskRunDB) -> None:
         _event_loop,
     )
 
+    if task_run.status in ("failed", "error"):
+        _schedule_failure_grouping_ingest(project, task_run.id)
+
+
+def _schedule_failure_grouping_ingest(project: str, run_id: str) -> None:
+    """Classify a newly failed run in the background when grouping is enabled.
+
+    Off-loop executor thread so model HTTP calls never stall SSE delivery, and
+    every failure is logged and swallowed so run finalization stays isolated.
+    """
+    loop = _event_loop
+    if loop is None:
+        return
+
+    def _run() -> None:
+        from sqlmodel import Session
+
+        from apo.db import engine
+        from apo.services.failure_grouping import ingest_failed_run, project_lock
+
+        try:
+            with project_lock(project):
+                with Session(engine) as session:
+                    _ = ingest_failed_run(session, project, run_id)
+        except Exception:
+            logger.exception(
+                "Auto failure-grouping ingest failed for project=%s run=%s",
+                project,
+                run_id,
+            )
+
+    _ = loop.call_soon_threadsafe(loop.run_in_executor, None, _run)
+
 
 def emit_batch_run_event(
     project: str, batch: AgentTaskBatchRunDB, task_runs: list[AgentTaskRunDB]

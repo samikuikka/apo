@@ -4826,7 +4826,47 @@ def _migrate_to_v72() -> None:
     )
 
 
-LATEST_SCHEMA_VERSION = 72
+def _migrate_to_v73() -> None:
+    """Version 73: failure grouping settings and state tables.
+
+    Off-by-default per-project configuration (key, models, enabled, enabled_at)
+    plus the single-row-per-project refresh result. Fresh databases get both
+    from create_all; this backfills existing ones. No data to migrate.
+    """
+    with engine.begin() as conn:
+        conn.exec_driver_sql(
+            """
+            CREATE TABLE IF NOT EXISTS failure_grouping_settings (
+                project VARCHAR NOT NULL PRIMARY KEY,
+                enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                enabled_at TIMESTAMP,
+                base_url VARCHAR NOT NULL DEFAULT 'https://openrouter.ai/api/v1',
+                api_key VARCHAR,
+                summary_model VARCHAR NOT NULL DEFAULT 'deepseek/deepseek-v4.1-flash',
+                embedding_model VARCHAR NOT NULL DEFAULT 'openai/text-embedding-3-small',
+                updated_by_user_id VARCHAR,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        _add_column_if_missing(
+            conn, "failure_grouping_settings", "enabled_at", "TIMESTAMP"
+        )
+        conn.exec_driver_sql(
+            """
+            CREATE TABLE IF NOT EXISTS failure_grouping_state (
+                project VARCHAR NOT NULL PRIMARY KEY,
+                status VARCHAR NOT NULL DEFAULT 'idle',
+                error TEXT,
+                refreshed_at TIMESTAMP,
+                groups_json JSON NOT NULL DEFAULT '{}',
+                summaries_json JSON NOT NULL DEFAULT '{}'
+            )
+            """
+        )
+
+
+LATEST_SCHEMA_VERSION = 73
 
 _SCHEMA_MIGRATIONS: dict[int, Callable[[], None]] = {
     1: _migrate_to_baseline,
@@ -4901,6 +4941,7 @@ _SCHEMA_MIGRATIONS: dict[int, Callable[[], None]] = {
     70: _migrate_to_v70,
     71: _migrate_to_v71,
     72: _migrate_to_v72,
+    73: _migrate_to_v73,
 }
 
 
