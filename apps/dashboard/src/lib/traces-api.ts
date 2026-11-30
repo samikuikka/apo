@@ -434,12 +434,14 @@ export interface SpanFieldFacets {
 /** Span-derived facet buckets for the traces filter bar. */
 export async function fetchSpanFieldFacets(
   projectId: string,
+  signal?: AbortSignal,
 ): Promise<SpanFieldFacets | null> {
   try {
     const data = await apiClient<{ services: { value: string; count: number }[]; operations: { value: string; count: number }[] }>(
       "/v1/runs/facets/span-fields",
       {
         ...NO_CACHE,
+        signal,
         query: { project: projectId },
       },
     );

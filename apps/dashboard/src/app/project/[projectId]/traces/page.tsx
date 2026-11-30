@@ -1,7 +1,6 @@
 import { apiClient } from "@/lib/api-client";
 import { getProject } from "@/lib/projects-api";
 import {
-  fetchSpanFieldFacets,
   getTraceFilterOptions,
   listTraces,
   listTraceSessions,
@@ -75,10 +74,7 @@ export default async function TracesPage({
     pageSize,
   };
 
-  // The three fetches are independent — run them concurrently instead of
-  // paying the list query before the options/sessions fan-out even starts.
-  // The list promise never rejects, so the fallback path below can still
-  // await it when the options/sessions fan-out throws.
+  // Keep the trace list independent from optional filter choices.
   const listPromise = listTraces(traceListParams).catch((e: unknown) => {
     error = e instanceof Error ? e.message : "Failed to fetch traces";
     return null;
@@ -86,7 +82,7 @@ export default async function TracesPage({
 
   let canWrite = true;
   try {
-    const [listResult, filterOptions, sessionsData, spanFields, hasTraces] = await Promise.all([
+    const [listResult, filterOptions, sessionsData, hasTraces] = await Promise.all([
       listPromise,
       getTraceFilterOptions(),
       view === "sessions" ? listTraceSessions(
@@ -94,7 +90,6 @@ export default async function TracesPage({
         page,
         pageSize,
       ) : Promise.resolve(null),
-      fetchSpanFieldFacets(projectId),
       projectHasTraces(projectId),
     ]);
     // Bookmark/delete/export are member-tier writes: viewers never see
@@ -116,7 +111,6 @@ export default async function TracesPage({
             totalPages: paginatedData.totalPages,
           } : undefined}
           filterOptions={filterOptions}
-          spanFieldOptions={spanFields ? { services: spanFields.services.map((s) => s.value), operations: spanFields.operations.map((o) => o.value) } : undefined}
           hasTraces={hasTraces}
           sessions={sessionsData?.data ?? undefined}
           canWrite={canWrite}

@@ -47,7 +47,7 @@ import {
   TraceMetricFilter,
   TraceProviderMultiSelect,
 } from "./trace-select-filters";
-import type { TraceFilterOptions } from "@/lib/traces-api";
+import { fetchSpanFieldFacets, type SpanFieldFacets, type TraceFilterOptions } from "@/lib/traces-api";
 import type { RunLabelFacets } from "@/lib/agent-task-api";
 
 // One definition, in the API layer that produces the options — a local twin
@@ -56,6 +56,7 @@ export type { TraceFilterOptions };
 type FilterOptions = TraceFilterOptions;
 
 interface FilterControlsProps {
+  projectId: string;
   filters: TraceFilters;
   actions: FilterActions;
   /** Run-label options for the Labels section; null hides it. */
@@ -63,8 +64,11 @@ interface FilterControlsProps {
   availableEnvironments?: string[];
   availableTags?: string[];
   filterOptions?: FilterOptions;
-  spanFieldOptions?: { services?: string[]; operations?: string[] };
 }
+
+type SpanFieldsState =
+  | { projectId: string; kind: "loading" | "error" }
+  | { projectId: string; kind: "ready"; facets: SpanFieldFacets };
 
 /**
  * Time preset options with labels.
@@ -267,7 +271,9 @@ function SearchFilter({
   // `onChange` (parent's setSearch) changes identity on every parent render.
   // Wrap it in an effect event so the debounce timer only depends on `input`
   // and isn't reset each time the parent redraws.
-  const onChangeEvent = useEffectEvent(onChange);
+  const onChangeEvent = useEffectEvent((next: string | undefined) => {
+    if (next !== (value || undefined)) onChange(next);
+  });
 
   useEffect(() => {
     const id = setTimeout(() => {
@@ -398,18 +404,33 @@ function AttributePredicates({
 }
 
 export function TraceFilterControls({
+  projectId,
   filters,
   actions,
   availableEnvironments = ["default", "dev", "staging", "production"],
   availableTags,
   filterOptions,
-  spanFieldOptions,
   labelFacets = null,
 }: FilterControlsProps) {
   // Track which accordion sections are expanded
   const [expanded, setExpanded] = useState<string[]>(["time", "environment"]);
+  const [spanAttempt, setSpanAttempt] = useState(0);
+  const [spanFields, setSpanFields] = useState<SpanFieldsState | null>(null);
+  const currentSpanFields = spanFields?.projectId === projectId ? spanFields : null;
+
+  useEffect(() => {
+    if (spanAttempt === 0) return;
+    const controller = new AbortController();
+    setSpanFields({ projectId, kind: "loading" });
+    fetchSpanFieldFacets(projectId, controller.signal).then((facets) => {
+      if (controller.signal.aborted) return;
+      setSpanFields(facets ? { projectId, kind: "ready", facets } : { projectId, kind: "error" });
+    });
+    return () => controller.abort();
+  }, [projectId, spanAttempt]);
 
   const toggleExpanded = (value: string) => {
+    if (value === "span-search" && spanAttempt === 0) setSpanAttempt(1);
     setExpanded((prev) =>
       prev.includes(value)
         ? prev.filter((v) => v !== value)
@@ -440,13 +461,13 @@ export function TraceFilterControls({
             }
           >
             <SelectTrigger aria-label="Filter by service">
-              <SelectValue placeholder="Service" />
+              <SelectValue placeholder="Service">{filters.service || undefined}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All services</SelectItem>
-              {(spanFieldOptions?.services ?? []).map((service) => (
-                <SelectItem key={service} value={service}>
-                  {service}
+              {currentSpanFields?.kind === "ready" && currentSpanFields.facets.services.map(({ value }) => (
+                <SelectItem key={value} value={value}>
+                  {value}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -458,17 +479,28 @@ export function TraceFilterControls({
             }
           >
             <SelectTrigger aria-label="Filter by operation">
-              <SelectValue placeholder="Operation" />
+              <SelectValue placeholder="Operation">{filters.operation || undefined}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All operations</SelectItem>
-              {(spanFieldOptions?.operations ?? []).map((operation) => (
-                <SelectItem key={operation} value={operation}>
-                  {operation}
+              {currentSpanFields?.kind === "ready" && currentSpanFields.facets.operations.map(({ value }) => (
+                <SelectItem key={value} value={value}>
+                  {value}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
+          {(!currentSpanFields || currentSpanFields.kind === "loading") && (
+            <p role="status" className="text-xs text-muted-foreground">Loading service and operation options…</p>
+          )}
+          {currentSpanFields?.kind === "error" && (
+            <p className="text-xs text-muted-foreground">
+              Could not load service and operation options.{' '}
+              <button type="button" className="underline" onClick={() => setSpanAttempt((attempt) => attempt + 1)}>
+                Retry
+              </button>
+            </p>
+          )}
         </div>
       </FilterSection>
 
