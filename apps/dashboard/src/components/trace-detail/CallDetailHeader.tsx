@@ -31,16 +31,15 @@ import {
 } from "@/lib/cumulative-metrics";
 import type { LoggedCall, TraceDetail } from "./contexts/TraceDataContext";
 
-/** Decode throughput of one generation: output tokens over (end - first
- * token), full duration when no TTFT was recorded (issue #307). Null when
- * tokens or timing are missing. */
+/** Output tokens per second of one generation, over its whole duration.
+ * The window after the first streamed content is not used: a provider that
+ * buffers thinking or tool-call arguments sends it late. Null when tokens
+ * or timing are missing. */
 function outputTokPerS(call: LoggedCall): number | null {
   const tokens = call.completion_tokens;
   const latency = call.latency_ms;
   if (!tokens || latency == null || latency <= 0) return null;
-  const ttft = call.time_to_first_token_ms;
-  const windowMs = ttft != null && ttft >= 0 && ttft < latency ? latency - ttft : latency;
-  return tokens / (windowMs / 1000);
+  return tokens / (latency / 1000);
 }
 
 /** tok/s with one decimal under 100 and integers above: the precision a
@@ -76,8 +75,7 @@ export function CallDetailHeader({
   const wholeTotal = wholeCallTokens(call);
   const cumulativeWhole = cumulative ? cumulativeWholeTokens(cumulative) : 0;
   const modelParams = extractModelParams(call);
-  // Decode throughput (issue #307): output tokens over the window after the
-  // first token. Errored generations are excluded, matching the backend's
+  // Output throughput (issue #307). Errored generations are excluded, matching the backend's
   // run-level median: a call that died mid-stream reports a truncated
   // token count, and its ratio would read as fabricated slowness.
   const tokPerS = call.level === "ERROR" ? null : outputTokPerS(call);

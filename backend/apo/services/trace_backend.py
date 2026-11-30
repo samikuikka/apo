@@ -226,23 +226,18 @@ def model_drift_summary(
 
 
 def output_tok_per_s(call: LoggedCallDB) -> float | None:
-    """Decode throughput of one generation: output tokens per second.
+    """Output tokens per second of one generation, over its whole duration.
 
-    Divides completion tokens by the decode window — latency minus
-    time-to-first-token, the span after the first token started streaming —
-    falling back to the full duration when no TTFT was recorded (issue #307).
-    This is the number host comparisons are about; it was previously computed
-    by hand from exported traces. Null when tokens or timing are missing.
+    Not over the window after the first streamed content: a provider that
+    buffers thinking or tool-call arguments sends that content late, so the
+    window can be milliseconds long while the count holds every token.
+    Null when tokens or timing are missing.
     """
     tokens = call.completion_tokens
     latency = call.latency_ms
     if not tokens or not latency or latency <= 0:
         return None
-    window_ms = latency
-    ttft = call.time_to_first_token_ms
-    if ttft is not None and 0 <= ttft < latency:
-        window_ms = latency - ttft
-    return tokens / (window_ms / 1000.0)
+    return tokens / (latency / 1000.0)
 
 
 # ---------------------------------------------------------------------------
@@ -559,7 +554,7 @@ def generation_execution_facts(
 def _generation_usage(
     calls: Sequence[LoggedCallDB], errored_span_ids: set[str]
 ) -> dict[str, object] | None:
-    """Roll model time, decode throughput, and reasoning up from the generations.
+    """Roll model time, output throughput, and reasoning up from the generations.
 
     An average hides the one long call a change introduced, so the summary
     keeps the slowest and the most-reasoning call alongside the totals, with
@@ -572,16 +567,18 @@ def _generation_usage(
     timed = [c for c in generations if c.latency_ms is not None]
     slowest = max(timed, key=lambda c: c.latency_ms or 0.0, default=None)
 
-    # Decode throughput per generation (issue #307): output tokens over the
-    # decode window, or full duration when no TTFT exists. Errored
-    # generations are excluded — their token count is usually truncated, so
-    # the ratio would read as a fabricated slowness.
+    # Throughput of the system under test (issue #307): harness and judge
+    # generations are another model's speed. Errored generations are
+    # excluded — their token count is usually truncated, so the ratio would
+    # read as a fabricated slowness.
     tok_s_values = sorted(
         value
         for value in (
             output_tok_per_s(c)
             for c in generations
             if c.id not in errored_span_ids
+            and not c.harness
+            and not (c.step_name or "").startswith(JUDGE_STEP_PREFIXES)
         )
         if value is not None
     )

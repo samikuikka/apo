@@ -585,7 +585,7 @@ describe("traces show serving host + decode throughput (issue #307)", () => {
     };
   }
 
-  it("prints decode tok/s over the window after first token, plus the host", async () => {
+  it("prints tok/s over the whole call, whenever the first token arrived, plus the host", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       mockResponse({ ...makeTraceDetail(), calls: [genCall("call-1")] }),
     );
@@ -596,13 +596,13 @@ describe("traces show serving host + decode throughput (issue #307)", () => {
     restore();
 
     const out = stripAnsi(logs.join("\n"));
-    // 300 tokens over (10s - 2s): 37.5 tok/s, not the 30 of full duration.
-    expect(out).toContain("37.5tok/s");
+    // 300 tokens over the 10s call, not over the 8s after the first token.
+    expect(out).toContain("30.0tok/s");
     expect(out).toContain("@priority");
-    expect(out).not.toContain("30.0tok/s");
+    expect(out).not.toContain("37.5tok/s");
   });
 
-  it("falls back to full duration when no TTFT was recorded", async () => {
+  it("prints tok/s when no TTFT was recorded", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       mockResponse({
         ...makeTraceDetail(),
