@@ -28,6 +28,9 @@ import {
   showsErrorBanner,
 } from "@/lib/run-verdict";
 import { DeleteRunButton } from "@/components/runs/DeleteRunButton";
+import { parseChromeParam } from "@/components/prototype-chrome/model";
+import { PrototypeChromeSwitcher } from "@/components/prototype-chrome/switcher";
+import { PrototypeChromeRunHeader } from "./prototype-chrome-run-headers";
 import { TaskRunDetailBody } from "./task-run-detail-body";
 import { RunHeaderMetadata, type RunHeaderFacts } from "./run-header-details";
 import { TaskRunAutoRefresh } from "@/components/agent-task-execution/task-run-auto-refresh";
@@ -80,7 +83,7 @@ function formatDuration(start: string | null, end: string | null) {
 function runHeaderFacts(run: AgentTaskRunDetail, projectId: string): RunHeaderFacts {
   // The provider rollup is keyed on (model, provider, route), so one host
   // label legitimately spans several pairs (task model and judge model on
-  // the same host) — sum the calls per label (route wins over provider).
+  // the same host); sum the calls per label (route wins over provider).
   const calls = new Map<string, number>();
   for (const pair of run.model_providers ?? []) {
     const label = pair.route || pair.provider;
@@ -104,14 +107,14 @@ function runHeaderFacts(run: AgentTaskRunDetail, projectId: string): RunHeaderFa
   };
 }
 
-/** tok/s with one decimal under 100 and integers above — the precision a
+/** tok/s with one decimal under 100 and integers above: the precision a
  * host comparison can actually read (issue #307). */
 function formatTokPerS(value: number): string {
   return `${value < 100 ? value.toFixed(1) : Math.round(value)} tok/s`;
 }
 
 /** Chip value that deep-links into the trace observation behind a max
- * metric (issue #309) — "slowest call" / "max reasoning" jump straight to
+ * metric (issue #309): "slowest call" / "max reasoning" jump straight to
  * the winning span. Plain text when the run has no trace to link into. */
 function observationValue(
   projectId: string,
@@ -140,7 +143,7 @@ const STATUS_DOT: Record<string, { dot: string; text: string }> = {
   pending: { dot: "bg-muted-foreground/40", text: "text-muted-foreground" },
 };
 
-// Unknown statuses get a neutral dot — the raw status string is the label.
+// Unknown statuses get a neutral dot; the raw status string is the label.
 // Never borrow pending's styling as a fallback: an unknown value is not
 // "pending", and masking it hides backend drift.
 const UNKNOWN_STATUS_DOT = { dot: "bg-muted-foreground/40", text: "text-muted-foreground" };
@@ -153,11 +156,11 @@ export default async function TaskRunDetailPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const [{ projectId, taskRunId }, query] = await Promise.all([params, searchParams]);
-  // Scope loop: a cohort handed in by the Runs page keeps flowing —
+  // Scope loop: a cohort handed in by the Runs page keeps flowing;
   // the task back-links below forward it into the task detail page.
   const cohort = parseDrilldownCohort(query);
 
-  // Start the project fetch in parallel — it's independent of the task run.
+  // Start the project fetch in parallel; it's independent of the task run.
   // A failure here is non-fatal (sourceType falls back to null).
   const projectPromise = getProject(projectId).catch(() => null);
 
@@ -171,7 +174,7 @@ export default async function TaskRunDetailPage({
   }
 
   // The transcript is NOT derived here: it requires the full trace detail
-  // (every call's input/output — megabytes for agent runs), and the default
+  // (every call's input/output, megabytes for agent runs), and the default
   // tab is "checks". TaskRunDetailBody fetches and derives it client-side
   // when the transcript tab first opens.
 
@@ -188,7 +191,7 @@ export default async function TaskRunDetailPage({
 
   if (!taskRun) return null;
 
-  // Project result — started in parallel with the task run above, and only
+  // Project result, started in parallel with the task run above, and only
   // awaited here (after the guards) so the error path never waits on it.
   const project = await projectPromise;
   const sourceType = project?.task_source?.source_type ?? null;
@@ -196,7 +199,7 @@ export default async function TaskRunDetailPage({
     project?.current_user_role === "owner" ||
     project?.current_user_role === "admin";
 
-  // Issue #159: judgments only exist once a run was re-judged. Non-fatal —
+  // Issue #159: judgments only exist once a run was re-judged. Non-fatal:
   // the section just stays hidden if the read fails.
   const judgments =
     (taskRun.judgments_count ?? 0) > 0
@@ -205,13 +208,13 @@ export default async function TaskRunDetailPage({
 
   const checks = taskRun.checks_json ?? [];
   const checksPassed = checks.filter((c) => c.pass === true).length;
-  // Judge-errored checks failed for lack of a verdict, not on evidence —
+  // Judge-errored checks failed for lack of a verdict, not on evidence;
   // their own bucket, apart from genuine fails (issue #323).
   const checksErrored = checks.filter(
     (c) => c.pass !== true && c.outcome === "error",
   ).length;
   const statusConf = STATUS_DOT[taskRun.status] ?? UNKNOWN_STATUS_DOT;
-  // Issue #323: only judge-errored checks left non-passing — the run has no
+  // Issue #323: only judge-errored checks left non-passing; the run has no
   // verdict, which is not the agent failing (nor an execution error).
   const judgeNoVerdict = isJudgeNoVerdictRun(taskRun);
   const statusLabel = runStatusLabel(
@@ -225,8 +228,8 @@ export default async function TaskRunDetailPage({
   // recovered minority keeps the verdict (and the error banner below).
   const verdictSuppressed = isVerdictSuppressedByGenerations(taskRun);
   const costIsPartial = generationErrors > 0 || (taskRun.unpriced_call_count ?? 0) > 0;
-  // Corrections apply to terminal verdict-bearing runs — and judge
-  // no-verdict runs, where a human decision supplies the missing verdict —
+  // Corrections apply to terminal verdict-bearing runs (and to judge
+  // no-verdict runs, where a human decision supplies the missing verdict)
   // with recorded checks, and only for roles that may edit scores: viewers
   // (and the anonymous demo visitor) never see the affordance at all.
   const correctable =
@@ -235,12 +238,19 @@ export default async function TaskRunDetailPage({
     project?.permissions?.can_edit_scores === true;
 
   // Run-level notices (issue #410): the strip below the outcome summary owns
-  // the corrections rollup — check-level detail lives there, not in the
+  // the corrections rollup; check-level detail lives there, not in the
   // outcome summary's metadata.
   const correctedNotices = toCorrectedCheckNotices(checks);
 
+  // PROTOTYPE (?chrome=): small-screen density study. A variant swaps the
+  // header stack above the tabs for a compressed one; see
+  // prototype-chrome-notes.md. Remove with the prototype.
+  const chrome = parseChromeParam(query.chrome);
+  // The switcher stays up for any chrome value, including "0" (Original).
+  const chromeParamPresent = query.chrome != null;
+
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className={chrome ? "w-full" : "mx-auto max-w-6xl"}>
       {isRunning && (
         <TaskRunAutoRefresh
           project={projectId}
@@ -250,6 +260,37 @@ export default async function TaskRunDetailPage({
       )}
       {/* Run header */}
       <div className="border-b border-border bg-background">
+        {chrome ? (
+          <PrototypeChromeRunHeader
+            variant={chrome}
+            projectId={projectId}
+            runId={taskRun.id}
+            runShortId={taskRun.id.slice(0, 10)}
+            batchShortId={taskRun.batch_run_id.slice(0, 8)}
+            taskId={taskRun.task_id}
+            runsHref={hrefWithRunCohort(`/project/${projectId}/runs`, cohort)}
+            batchHref={`/project/${projectId}/runs/${taskRun.batch_run_id}`}
+            taskHref={hrefWithRunCohort(taskDetailHref(projectId, taskRun.task_id), cohort)}
+            statusLabel={statusLabel}
+            statusTextClass={statusConf.text}
+            statusDotClass={statusConf.dot}
+            isRunning={isRunning}
+            checksPassed={checksPassed}
+            checksErrored={checksErrored}
+            checksTotal={checks.length}
+            durationText={formatDuration(taskRun.started_at, taskRun.completed_at)}
+            costText={`${formatCostMicro(taskRun.total_cost)}${costIsPartial ? " partial" : ""}`}
+            tokensText={
+              taskRun.total_tokens != null
+                ? formatTokenTotal(taskRun.total_tokens, taskRun.generation_usage?.cache_read_tokens)
+                : null
+            }
+            modelText={taskRun.run_configuration?.model ?? taskRun.primary_model ?? null}
+            traceRunId={taskRun.trace_run_id ?? null}
+            canDeleteRuns={canDeleteRuns}
+          />
+        ) : (
+        <>
         <div className="flex flex-col gap-3 px-6 py-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
@@ -338,7 +379,7 @@ export default async function TaskRunDetailPage({
                   ? `${formatTokenTotal(taskRun.total_tokens, taskRun.generation_usage?.cache_read_tokens)}${generationErrors > 0 ? " partial" : ""}`
                   : "cost",
               },
-              // Reasoning rollup (issue #309): unknown renders as an em dash —
+              // Reasoning rollup (issue #309): unknown renders as an em dash;
               // a provider that never sent the reasoning dimension must not
               // read as "the model didn't think".
               ...(taskRun.total_reasoning_tokens != null
@@ -360,7 +401,7 @@ export default async function TaskRunDetailPage({
                   ? [{ icon: Brain, key: "reasoning", value: "—", label: "reasoning" }]
                   : []),
               // Median decode throughput (issue #307): the number host
-              // comparisons are about — output tokens over the decode
+              // comparisons are about: output tokens over the decode
               // window. Only shown when at least one call measured it.
               ...(taskRun.generation_usage?.median_output_tok_s != null
                 ? [{
@@ -373,6 +414,8 @@ export default async function TaskRunDetailPage({
             ]}
           />
         </div>
+        </>
+        )}
 
         <RunNotices correctedChecks={correctedNotices} drift={taskRun.model_drift} />
 
@@ -422,6 +465,11 @@ export default async function TaskRunDetailPage({
           />
         </Suspense>
       </div>
+      {chromeParamPresent && (
+        <Suspense>
+          <PrototypeChromeSwitcher />
+        </Suspense>
+      )}
     </div>
   );
 }

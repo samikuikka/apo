@@ -8,13 +8,15 @@ import {
   UrlSelectionProvider,
   TraceWorkspacePage,
 } from "@/components/trace-detail";
+import { parseChromeParam } from "@/components/prototype-chrome/model";
+import { PrototypeChromeSwitcher } from "@/components/prototype-chrome/switcher";
 
 export const dynamic = "force-dynamic";
 
 // Per-request memo so generateMetadata and the page body share one backend
 // fetch. The fetch is slim (call metadata + bounded previews): agentic traces
 // repeat the accumulated conversation in every generation's input, so the
-// full payload grows quadratically with trace length — the selected call's
+// full payload grows quadratically with trace length, so the selected call's
 // payload is fetched on demand client-side instead.
 const getTraceDetailCached = cache((runId: string, projectId?: string) =>
   getTraceDetail(runId, projectId, undefined, { slim: true }),
@@ -39,12 +41,20 @@ export default async function TraceDetailPage({
   searchParams,
 }: {
   params: Promise<{ projectId: string; runId: string }>;
-  searchParams: Promise<{ sort_by?: string; sort_order?: string }>;
+  searchParams: Promise<{
+    sort_by?: string;
+    sort_order?: string;
+    chrome?: string | string[];
+  }>;
 }) {
-  const [{ projectId, runId }, { sort_by, sort_order }] = await Promise.all([
-    params,
-    searchParams,
-  ]);
+  const [{ projectId, runId }, { sort_by, sort_order, chrome: chromeParam }] =
+    await Promise.all([params, searchParams]);
+  // PROTOTYPE (?chrome=): small-screen density study; A starts the trace nav
+  // on its collapsed rail so the call detail takes the width. Remove with the
+  // prototype.
+  const chrome = parseChromeParam(chromeParam);
+  // The switcher stays up for any chrome value, including "0" (Original).
+  const chromeParamPresent = chromeParam != null;
   let error: string | null = null;
 
   // Adjacent-trace lookup is independent of the detail fetch and never
@@ -98,9 +108,15 @@ export default async function TraceDetailPage({
             backLabel="Traces"
             adjacentPrevId={adjacent.prev_id}
             adjacentNextId={adjacent.next_id}
+            prototypeNavCollapsed={chrome === "A"}
           />
         </UrlSelectionProvider>
       </Suspense>
+      {chromeParamPresent && (
+        <Suspense>
+          <PrototypeChromeSwitcher />
+        </Suspense>
+      )}
     </div>
   );
 }

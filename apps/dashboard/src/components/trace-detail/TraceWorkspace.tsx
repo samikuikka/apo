@@ -60,6 +60,8 @@ interface TraceWorkspaceProps {
   refreshRun?: () => void;
   prevId?: string | null;
   nextId?: string | null;
+  /** PROTOTYPE (?chrome=A density study): start the nav on its rail. */
+  prototypeNavCollapsed?: boolean;
 }
 
 async function downloadTrace(run: TraceDetail, projectId?: string) {
@@ -276,7 +278,7 @@ function TraceNavToolbar({
       {isLive && (
         <span
           className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-success"
-          title="This trace is still running — spans stream in live"
+          title="This trace is still running; spans stream in live"
         >
           <Radio className="h-3 w-3 animate-pulse" />
           LIVE
@@ -474,6 +476,7 @@ export function TraceWorkspace({
   refreshRun,
   prevId = null,
   nextId = null,
+  prototypeNavCollapsed = false,
 }: TraceWorkspaceProps) {
   const searchParams = useSearchParams();
   const isMobile = useIsMobile();
@@ -485,7 +488,7 @@ export function TraceWorkspace({
   const [lastUrlQuery, setLastUrlQuery] = useState<string | null>(null);
 
   // Follow ?q changes that did not come from our own typing (initial load,
-  // back/forward) by adjusting during render with a prev-value comparison —
+  // back/forward) by adjusting during render with a prev-value comparison;
   // no effect-time syncing, so no frame ever shows a stale query.
   if (urlQuery !== null && urlQuery !== lastUrlQuery) {
     setLastUrlQuery(urlQuery);
@@ -514,7 +517,7 @@ export function TraceWorkspace({
     [run, streamCalls.length, mergedCalls],
   );
   // Hold the latest refreshRun in a ref so the completion effect below doesn't
-  // depend on the prop's identity — an inline `() => router.refresh()` from the
+  // depend on the prop's identity; an inline `() => router.refresh()` from the
   // parent would otherwise re-arm the effect on every parent render. Latest-ref
   // pattern, same as navigateToRef in TraceNavToolbar.
   const refreshRunRef = useRef(refreshRun);
@@ -550,6 +553,13 @@ export function TraceWorkspace({
       panel.collapse();
     }
   }, [navPanelRef]);
+
+  // PROTOTYPE (?chrome=A density study): begin with the nav on its collapsed
+  // rail so the call detail takes the width. Remove with the chrome prototype.
+  useEffect(() => {
+    if (!prototypeNavCollapsed) return;
+    navPanelRef.current?.collapse();
+  }, [prototypeNavCollapsed, navPanelRef]);
 
   useEffect(() => {
     if (mode !== "page") return;
@@ -681,6 +691,7 @@ export function TraceWorkspacePage({
   className,
   adjacentPrevId = null,
   adjacentNextId = null,
+  prototypeNavCollapsed = false,
 }: {
   run: TraceDetail;
   backHref?: string;
@@ -688,6 +699,8 @@ export function TraceWorkspacePage({
   className?: string;
   adjacentPrevId?: string | null;
   adjacentNextId?: string | null;
+  /** PROTOTYPE (?chrome=A density study): start the nav on its rail. */
+  prototypeNavCollapsed?: boolean;
 }) {
   const router = useRouter();
 
@@ -701,6 +714,7 @@ export function TraceWorkspacePage({
         refreshRun={() => router.refresh()}
         prevId={adjacentPrevId}
         nextId={adjacentNextId}
+        prototypeNavCollapsed={prototypeNavCollapsed}
         className="h-full"
       />
     </div>

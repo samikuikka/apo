@@ -214,7 +214,6 @@ export default async function TaskDetailPage({
 
   return (
     <div className="mx-auto w-full max-w-6xl flex flex-col">
-      {/* Page header */}
       <div className="border-b border-border px-6 py-5">
         <Link
           href={withViewId(`/project/${projectId}/tasks`, viewId)}
