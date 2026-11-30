@@ -27,7 +27,7 @@ import { isTraceableSpanId } from "../tracing.ts";
 import { resolveJudgeConfig } from "./t.ts";
 import type { AgentHistoryPlane } from "./agent-history.ts";
 import { createMcpToolset, type McpServerConfig } from "./mcp-tools.ts";
-import { anthropicAuth, fetchWithPromptCacheKey, promptCacheKey, resolveJudgeWire } from "./judge.ts";
+import { anthropicAuth, fetchWithPromptCacheKey, judgeTemperatureOff, promptCacheKey, resolveJudgeWire } from "./judge.ts";
 import { evaluateComputeExpression, COMPUTE_MAX_EXPR } from "./compute.ts";
 
 // ── Public types ───────────────────────────────────────────────────────────
@@ -703,6 +703,8 @@ export async function runAgentSession(spec: {
   apiKey?: string;
   /** Force the Anthropic Messages wire (see `resolveJudgeWire` in judge.ts). */
   provider?: "anthropic";
+  /** Send no `temperature` (the judge config's `"off"`): some models reject the parameter. Default: 0. */
+  omitTemperature?: boolean;
   evidence: AgentEvidence;
   scope?: JudgeScope;
   exhibits?: unknown[];
@@ -870,7 +872,7 @@ export async function runAgentSession(spec: {
               }]
             : system,
         prompt: spec.instruction + exhibitsBlock,
-        temperature: 0,
+        ...(spec.omitTemperature ? {} : { temperature: 0 }),
         toolChoice: "required",
         stopWhen: [stepCountIs(budget.maxTurns)],
         tools,
@@ -969,6 +971,7 @@ export function createAgentMethod(
         baseURL: effective.baseURL,
         apiKey: effective.apiKey,
         provider: effective.provider,
+        omitTemperature: judgeTemperatureOff(effective.temperature),
         evidence: evidence ?? { deliverables: {} },
         scope: judgeScope,
         exhibits,
@@ -1030,7 +1033,7 @@ export function createAgentMethod(
 
       const judge: JudgeMetadata = {
         model: effective.model,
-        temperature: 0,
+        ...(judgeTemperatureOff(effective.temperature) ? {} : { temperature: 0 }),
         tokens: {
           input: result.usage.input_tokens,
           output: result.usage.output_tokens,

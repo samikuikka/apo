@@ -673,16 +673,32 @@ function runWithSharedPrefix<T>(key: string, task: () => Promise<T>): Promise<T>
   return lane.warmed.then(acquire).then(() => task().finally(release));
 }
 
+/** A sampling temperature, or `"off"` to send none: some models reject the parameter outright. */
+export type JudgeTemperature = number | "off";
+
+/** Whether judge requests carry no `temperature`: `"off"` on the call or task, else on `APO_JUDGE_TEMPERATURE`. */
+export function judgeTemperatureOff(configured?: JudgeTemperature): boolean {
+  if (configured !== undefined) return configured === "off";
+  return process.env.APO_JUDGE_TEMPERATURE?.trim().toLowerCase() === "off";
+}
+
 /**
  * The `t.judge` sampling temperature: the call's own (`JudgeConfig.temperature`,
- * task- or call-level), else `APO_JUDGE_TEMPERATURE`, else 0. A value outside
+ * task- or call-level), else `APO_JUDGE_TEMPERATURE`, else 0. `"off"` (either
+ * source) returns undefined and the request carries no `temperature` at all,
+ * for models whose API rejects the parameter (Anthropic's Claude 5.5 answers
+ * 400 "`temperature` is deprecated for this model"). A value outside
  * the wire's accepted range is a configuration error, so it throws rather than
  * being sent and rejected by the provider on every check — [0, 2] on the
  * OpenAI-compatible wire, [0, 1] on the Anthropic Messages wire, whose API
  * rejects anything above 1. `t.judge` validates before any request (second
  * judge and cascade included) and records the error on the check.
  */
-export function judgeTemperature(configured?: number, wire: JudgeWire = "openai-compatible"): number {
+export function judgeTemperature(
+  configured?: JudgeTemperature,
+  wire: JudgeWire = "openai-compatible",
+): number | undefined {
+  if (configured === "off" || judgeTemperatureOff(configured)) return undefined;
   const max = wire === "anthropic" ? 1 : 2;
   const raw = process.env.APO_JUDGE_TEMPERATURE?.trim();
   const fromEnv = raw ? Number(raw) : undefined;
@@ -777,8 +793,8 @@ export async function callJudge(args: {
   provider?: "anthropic";
   /** Custom briefing builder; the response contract stays SDK-owned. */
   prompt?: JudgePromptBuilder;
-  /** Sampling temperature; see {@link judgeTemperature} for the fallbacks. */
-  temperature?: number;
+  /** Sampling temperature, or `"off"`; see {@link judgeTemperature} for the fallbacks. */
+  temperature?: JudgeTemperature;
   /** What is being graded — threaded to the builder. */
   context?: JudgeCallContext;
   /**
@@ -853,7 +869,7 @@ export async function callJudge(args: {
     JSON.stringify({
       model: args.model,
       max_tokens: ANTHROPIC_JUDGE_MAX_TOKENS,
-      temperature,
+      ...(temperature !== undefined ? { temperature } : {}),
       system: [
         { type: "text", text: briefingText },
         { type: "text", text: deliverableText, cache_control: { type: "ephemeral" } },
@@ -887,7 +903,7 @@ export async function callJudge(args: {
         },
         { role: "user", content: instructionText },
       ],
-      temperature,
+      ...(temperature !== undefined ? { temperature } : {}),
       response_format: schema ? judgeResponseFormat() : JSON_OBJECT_FORMAT,
       ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
     });
@@ -1093,7 +1109,7 @@ export async function callJudge(args: {
       ...(completion?.servedModel && completion.servedModel !== args.model
         ? { served_model: completion.servedModel }
         : {}),
-      temperature,
+      ...(temperature !== undefined ? { temperature } : {}),
       contract: judgeContractInUse(),
       prompt: { system: systemPromptText, user: instructionText },
       ...(completion

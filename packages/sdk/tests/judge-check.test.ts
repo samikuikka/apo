@@ -479,7 +479,7 @@ describe("t.judge temperature", () => {
 
   const sentTemperature = async (
     config: JudgeConfig,
-    perCall?: { temperature?: number },
+    perCall?: { temperature?: number | "off" },
   ): Promise<unknown> => {
     const fetchMock = stubCapturingJudgeResponse({
       content: JSON.stringify({ pass: true, reasoning: "ok" }),
@@ -511,6 +511,57 @@ describe("t.judge temperature", () => {
   it("keeps a configured temperature over APO_JUDGE_TEMPERATURE, 0 included", async () => {
     vi.stubEnv("APO_JUDGE_TEMPERATURE", "0.6");
     expect(await sentTemperature({ ...judgeConfig, temperature: 0 })).toBe(0);
+  });
+
+  const sentBodyAndJudge = async (config: JudgeConfig): Promise<{ body: Record<string, unknown>; judge: unknown }> => {
+    const fetchMock = stubCapturingJudgeResponse({
+      content: JSON.stringify({ pass: true, reasoning: "ok" }),
+    });
+    defineCheck("quality", async (t) => {
+      await t.judge("answer", "PASS when correct");
+    });
+    const [result] = await runTraceChecks({ snapshot: emptySnapshot, deliverables: {}, judgeConfig: config });
+    return { body: JSON.parse(fetchMock.mock.calls[0]![1]!.body as string), judge: result?.judge };
+  };
+
+  it('sends no temperature for judge.temperature "off", and records none', async () => {
+    const { body, judge } = await sentBodyAndJudge({ ...judgeConfig, temperature: "off" });
+    expect(body).not.toHaveProperty("temperature");
+    expect(judge).not.toHaveProperty("temperature");
+  });
+
+  it("sends no temperature for APO_JUDGE_TEMPERATURE=off", async () => {
+    vi.stubEnv("APO_JUDGE_TEMPERATURE", "off");
+    expect((await sentBodyAndJudge(judgeConfig)).body).not.toHaveProperty("temperature");
+  });
+
+  it("lets a configured number win over APO_JUDGE_TEMPERATURE=off", async () => {
+    vi.stubEnv("APO_JUDGE_TEMPERATURE", "off");
+    expect(await sentTemperature({ ...judgeConfig, temperature: 0.4 })).toBe(0.4);
+  });
+
+  it('lets a per-call "off" win over a configured number', async () => {
+    expect(await sentTemperature({ ...judgeConfig, temperature: 0.4 }, { temperature: "off" })).toBeUndefined();
+  });
+
+  it('sends no temperature on the Anthropic Messages wire for "off"', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ content: [{ type: "text", text: JSON.stringify({ pass: true, reasoning: "ok" }) }], usage: { input_tokens: 1, output_tokens: 1 } }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    defineCheck("quality", async (t) => {
+      await t.judge("answer", "PASS when correct");
+    });
+    const [result] = await runTraceChecks({
+      snapshot: emptySnapshot,
+      deliverables: {},
+      judgeConfig: { ...judgeConfig, baseURL: "https://api.anthropic.com", model: "claude-haiku-5-5", apiKey: "k", temperature: "off" },
+    });
+    expect(result?.pass).toBe(true);
+    expect(JSON.parse(fetchMock.mock.calls[0]![1]!.body as string)).not.toHaveProperty("temperature");
   });
 
   const judgeErrorFor = async (

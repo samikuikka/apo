@@ -24,6 +24,7 @@ import { describeValue, matchValue } from "./matchers.ts";
 import {
   callJudge,
   judgeTemperature,
+  type JudgeTemperature,
   resolveJudgeWire,
   type JudgeCallContext,
   type JudgePromptBuilder,
@@ -169,8 +170,10 @@ export type JudgeConfig = {
    * stays at 0). Unset falls back to `APO_JUDGE_TEMPERATURE`, then `0`. Some
    * reasoning models recommend a non-zero value (DeepSeek: 0.6) to avoid
    * repetition at greedy decoding. Recorded on the check's judge metadata.
+   * `"off"` sends no temperature at all, on `t.judge` and `t.agent` alike, for
+   * models that reject the parameter (Claude 5.5).
    */
-  temperature?: number;
+  temperature?: JudgeTemperature;
 };
 
 /**
