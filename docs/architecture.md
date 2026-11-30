@@ -308,6 +308,10 @@ covering indexes (`project_id, service_name, trace_id` and
 index-only, with `(project_id, start_time)` letting the default 7-day
 window prune.
 
+The Traces page loads span service and operation facets only when the user
+opens Span Search. The trace list can render while those potentially costly
+aggregations run, and the controls retain their results across section toggles.
+
 Trace *detail* reads keep agentic payloads bounded: every GENERATION call's
 `input` carries the whole accumulated conversation, so the full detail of a
 long trace grows quadratically (a 281-call trace is ~18 MB). `GET

@@ -36,7 +36,6 @@ interface TracesPageClientProps {
   error?: string | null;
   pagination?: PaginationData;
   filterOptions?: TraceFilterOptions;
-  spanFieldOptions?: { services?: string[]; operations?: string[] };
   hasTraces?: boolean;
   sessions?: TraceSessionSummary[];
   sessionsPagination?: PaginationData;
@@ -86,7 +85,6 @@ export function TracesPageClient({
   error,
   pagination,
   filterOptions,
-  spanFieldOptions,
   sessions,
   sessionsPagination,
   view = "list",
@@ -102,7 +100,7 @@ export function TracesPageClient({
             useFilters (useSearchParams), which needs a boundary above it. The
             table panels keep their own inner boundaries. */}
         <Suspense fallback={null}>
-          <TracesPageLayout filterOptions={filterOptions} spanFieldOptions={spanFieldOptions}>
+          <TracesPageLayout filterOptions={filterOptions}>
             {view === "sessions" && sessions ? (
               <Suspense fallback={null}>
                 <SessionsTablePanel

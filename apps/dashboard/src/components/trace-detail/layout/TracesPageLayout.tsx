@@ -21,7 +21,6 @@ import { Suspense, useEffect, useState, type ReactNode, useCallback } from "reac
 export interface TracesPageLayoutProps {
   children: ReactNode;
   filterOptions?: TraceFilterOptions;
-  spanFieldOptions?: { services?: string[]; operations?: string[] };
 }
 
 const CSV_REMOVE_KEYS = ["environment", "status", "user_id", "session_id"];
@@ -33,7 +32,7 @@ function getBasePath(pathname: string | null, fallback: string): string {
   return pathname.replace(/\/traces.*$/, "/traces") || fallback;
 }
 
-function TracesPageLayoutInner({ children, filterOptions, spanFieldOptions }: TracesPageLayoutProps) {
+function TracesPageLayoutInner({ children, filterOptions }: TracesPageLayoutProps) {
   const [filters, actions] = useFilters();
   // Run-label options for the Labels section: the same facet summary the
   // Runs rail reads. Unavailable -> section hidden, filtering unaffected.
@@ -108,12 +107,12 @@ function TracesPageLayoutInner({ children, filterOptions, spanFieldOptions }: Tr
         <FilterRailSheetFrame open={mobileFiltersOpen} onOpenChange={setMobileFiltersOpen}>
           <div className="space-y-4">
             <TraceFilterControls
+              projectId={routeProjectId}
               labelFacets={labelFacets}
               filters={filters}
               actions={actions}
               availableEnvironments={availableEnvironments}
               filterOptions={filterOptions}
-              spanFieldOptions={spanFieldOptions}
             />
             <TraceActiveFilters
               filters={filters}
@@ -148,12 +147,12 @@ function TracesPageLayoutInner({ children, filterOptions, spanFieldOptions }: Tr
             >
               <div className="space-y-4">
                 <TraceFilterControls
+                  projectId={routeProjectId}
                   labelFacets={labelFacets}
                   filters={filters}
                   actions={actions}
                   availableEnvironments={availableEnvironments}
                   filterOptions={filterOptions}
-                  spanFieldOptions={spanFieldOptions}
                 />
                 <TraceActiveFilters
                   filters={filters}
