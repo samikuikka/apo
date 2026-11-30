@@ -79,14 +79,16 @@ export function formatTokenTotal(value: number | null, cacheRead?: number | null
 
 /**
  * A token total with the share of it read from cache, e.g.
- * `148.7k tok (72% cached)`. Same guard as the count suffix.
+ * `148.7k tok (72% cached)`. Same guard as the count suffix. A share that
+ * is neither none nor all never rounds to 0% or 100%.
  */
 export function formatTokenTotalCacheShare(value: number | null, cacheRead?: number | null): string {
-  const share =
-    value != null && cacheRead != null && cacheRead > 0 && cacheRead <= value
-      ? ` (${Math.round((cacheRead / value) * 100)}% cached)`
-      : "";
-  return `${tokenFormat(value)} tok${share}`;
+  if (value == null || cacheRead == null || cacheRead <= 0 || cacheRead > value) {
+    return `${tokenFormat(value)} tok`;
+  }
+  const percent = Math.round((cacheRead / value) * 100);
+  const share = percent < 1 ? "<1" : percent === 100 && cacheRead < value ? "99" : String(percent);
+  return `${tokenFormat(value)} tok (${share}% cached)`;
 }
 
 /**

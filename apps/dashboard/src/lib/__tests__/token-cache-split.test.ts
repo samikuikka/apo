@@ -34,6 +34,9 @@ describe("token labels with a prompt cache", () => {
     expect(formatTokenTotalCacheShare(148_662, 106_955)).toBe("148.7k tok (72% cached)");
     expect(formatTokenTotalCacheShare(383, 0)).toBe("383 tok");
     expect(formatTokenTotalCacheShare(4, 33_746)).toBe("4 tok");
+    expect(formatTokenTotalCacheShare(1_000, 1)).toBe("1.0k tok (<1% cached)");
+    expect(formatTokenTotalCacheShare(1_000, 999)).toBe("1.0k tok (99% cached)");
+    expect(formatTokenTotalCacheShare(1_000, 1_000)).toBe("1.0k tok (100% cached)");
   });
 
   it("splits the input into disjoint cache parts, not out of a reported total", () => {

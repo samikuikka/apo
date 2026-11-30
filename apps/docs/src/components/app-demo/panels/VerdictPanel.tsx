@@ -96,7 +96,7 @@ export function VerdictPanel({ sim, go }: { sim: CapabilitySim; go: (panel: Pane
 								{ icon: "clock", value: busy ? "—" : sim.script.meta.duration, label: "duration" },
 								{ icon: "dollar-sign", value: busy ? "—" : sim.script.meta.cost, label: "1.8k tok" },
 								{ icon: "brain", value: busy ? "—" : "412 tok", label: "reasoning" },
-								{ icon: "gauge", value: busy ? "—" : "42.5 tok/s med", label: "decode" },
+								{ icon: "gauge", value: busy ? "—" : "42.5 tok/s", label: "med" },
 							]}
 						/>
 					</div>
@@ -133,7 +133,6 @@ export function VerdictPanel({ sim, go }: { sim: CapabilitySim; go: (panel: Pane
 										</span>
 									)}
 								</div>
-								<span className="text-muted-foreground/60">Click to expand</span>
 							</div>
 
 								<NativePanel>

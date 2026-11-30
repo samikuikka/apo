@@ -1036,7 +1036,7 @@ describe("runs show serving host + throughput (issue #307)", () => {
     expect(out).toContain("claude-opus-5 @ anthropic ×1");
   });
 
-  it("prints the median decode throughput with its coverage", async () => {
+  it("prints the median output speed with its coverage", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       mockResponse(
         makeRun({
