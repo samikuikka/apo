@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
 import {
@@ -99,7 +99,7 @@ function DashboardChrome({
                           <SidebarMenuButton asChild isActive={isActive}>
                             <Link href={href}>
                               <Icon className="size-4" suppressHydrationWarning />
-                              <span>{item.label}</span>
+                              <NavigationLabel label={item.label} />
                             </Link>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
@@ -139,6 +139,16 @@ function DashboardChrome({
         </SidebarInset>
       </SidebarProvider>
       <StatusBar />
+    </>
+  );
+}
+
+function NavigationLabel({ label }: { label: string }) {
+  const { pending } = useLinkStatus();
+  return (
+    <>
+      <span aria-hidden={pending}>{label}{pending ? "…" : ""}</span>
+      {pending && <span role="status" className="sr-only">Opening {label}</span>}
     </>
   );
 }
