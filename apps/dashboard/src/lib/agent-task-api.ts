@@ -328,8 +328,8 @@ export interface GenerationUsageSummary {
   model_time_ms: number | null;
   slowest_call_ms: number | null;
   slowest_call_id: string | null;
-  /** Median decode throughput (output tokens / decode window; issue #307).
-   * Null when no generation had both tokens and timing. */
+  /** Median output tokens per second of the agent's generations, each over
+   * its whole duration (issue #307). Null when none had tokens and timing. */
   median_output_tok_s?: number | null;
   output_tok_s_calls?: number;
   reasoning_tokens: number | null;

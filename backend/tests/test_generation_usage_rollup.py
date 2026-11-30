@@ -70,6 +70,32 @@ def test_rolls_up_model_time_slowest_call_and_largest_reasoning(
     assert public.model_dump() == task_run.generation_usage_json
 
 
+def test_speed_is_tokens_over_each_agent_call_whole_duration(
+    session: Session,
+) -> None:
+    """The calls of a real run. Its first content arrived late (buffered
+    thinking and tool arguments: one call streamed 150 tokens in its last
+    10 ms), and two of its generations were the harness's own."""
+    _ingest(
+        session,
+        [
+            _generation("0000000000000021", duration_ms=1_158, reasoning=None, output_tokens=61, harness=True),
+            _generation("0000000000000022", duration_ms=2_603, reasoning=None, output_tokens=150, first_content_ms=2_593),
+            _generation("0000000000000023", duration_ms=1_312, reasoning=None, output_tokens=191, first_content_ms=603),
+            _generation("0000000000000024", duration_ms=3_605, reasoning=None, output_tokens=460, first_content_ms=2_683),
+            _generation("0000000000000025", duration_ms=3_152, reasoning=None, output_tokens=604, first_content_ms=1_471),
+            _generation("0000000000000026", duration_ms=981, reasoning=None, output_tokens=27, harness=True),
+        ],
+    )
+    usage = _aggregate(session).generation_usage_json
+    assert usage is not None
+
+    # 57.6, 145.6, 127.6 and 191.6 tok/s; the old window gave a median of 314.
+    assert usage["median_output_tok_s"] == pytest.approx(136.6, abs=0.1)
+    assert usage["output_tok_s_calls"] == 4
+    assert usage["generations"] == 6
+
+
 def test_errored_generation_counts_as_time_but_not_as_reasoning(
     session: Session,
 ) -> None:
@@ -383,6 +409,9 @@ def _generation(
     duration_ms: int,
     reasoning: int | None,
     errored: bool = False,
+    output_tokens: int = 20,
+    first_content_ms: int | None = None,
+    harness: bool = False,
 ) -> dict[str, object]:
     attributes: list[dict[str, object]] = [
         {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
@@ -397,8 +426,15 @@ def _generation(
             },
         },
         {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "100"}},
-        {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "20"}},
+        {"key": "gen_ai.usage.output_tokens", "value": {"intValue": str(output_tokens)}},
     ]
+    if first_content_ms is not None:
+        attributes += [
+            {"key": "apo.llm.first_content_offset_ms", "value": {"intValue": str(first_content_ms)}},
+            {"key": "apo.llm.first_content_scope", "value": {"stringValue": "all_output"}},
+        ]
+    if harness:
+        attributes.append({"key": "apo.harness", "value": {"boolValue": True}})
     if reasoning is not None:
         attributes.append(
             {

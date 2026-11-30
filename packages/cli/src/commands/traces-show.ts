@@ -314,16 +314,15 @@ function formatTokPerS(value: number): string {
   return `${value < 100 ? value.toFixed(1) : Math.round(value)}tok/s`;
 }
 
-/** Decode throughput of one generation: completion tokens over the decode
- * window (end - first token), full duration when no TTFT was recorded
- * (issue #307). Null when tokens or timing are missing. */
+/** Output tokens per second of one generation, over its whole duration.
+ * The window after the first streamed content is not used: a provider that
+ * buffers thinking or tool-call arguments sends it late. Null when tokens
+ * or timing are missing. */
 function outputTokPerS(call: TraceCall): number | null {
   const tokens = call.completion_tokens;
   const latency = call.latency_ms;
   if (!tokens || latency == null || latency <= 0) return null;
-  const ttft = call.time_to_first_token_ms;
-  const windowMs = ttft != null && ttft >= 0 && ttft < latency ? latency - ttft : latency;
-  return tokens / (windowMs / 1000);
+  return tokens / (latency / 1000);
 }
 
 /** One line of (model, provider/route) pair labels with call counts. Empty
@@ -351,7 +350,7 @@ function printCall(call: TraceCall, view: CallView, modelWidth: number): void {
   const cost = formatCost(call.cost).padStart(10);
   const tokens = call.total_tokens != null ? call.total_tokens.toLocaleString().padStart(8) : "       -";
   const ttft = call.time_to_first_token_ms != null ? ` ttft:${(call.time_to_first_token_ms / 1000).toFixed(1)}s` : "";
-  // Decode speed + serving host (issue #307): the numbers a host comparison
+  // Output speed + serving host (issue #307): the numbers a host comparison
   // needs, on the calls that actually hit a model. Errored generations skip
   // the speed — their token count is truncated, so the ratio would read as
   // fabricated slowness (same rule as the backend's run-level median).
