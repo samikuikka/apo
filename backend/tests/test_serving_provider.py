@@ -239,14 +239,14 @@ class TestRollupHelpers:
 
 
 class TestThroughput:
-    def test_decode_window_uses_latency_minus_ttft(self) -> None:
-        # 300 tokens over (10s - 2s) = 37.5 tok/s, not 30.
+    def test_whole_duration_whenever_the_first_token_arrived(self) -> None:
+        # 300 tokens over the 10s call, not over the 8s after the first token.
         call = _call(
             completion_tokens=300, latency_ms=10_000, time_to_first_token_ms=2_000
         )
-        assert output_tok_per_s(call) == pytest.approx(37.5)
+        assert output_tok_per_s(call) == pytest.approx(30.0)
 
-    def test_falls_back_to_full_duration_without_ttft(self) -> None:
+    def test_whole_duration_without_ttft(self) -> None:
         call = _call(completion_tokens=300, latency_ms=10_000)
         assert output_tok_per_s(call) == pytest.approx(30.0)
 
