@@ -75,7 +75,8 @@ def test_speed_is_tokens_over_each_agent_call_whole_duration(
 ) -> None:
     """The calls of a real run. Its first content arrived late (buffered
     thinking and tool arguments: one call streamed 150 tokens in its last
-    10 ms), and two of its generations were the harness's own."""
+    10 ms), and two of its generations were the harness's own. A judge
+    call is not the agent's either."""
     _ingest(
         session,
         [
@@ -85,6 +86,7 @@ def test_speed_is_tokens_over_each_agent_call_whole_duration(
             _generation("0000000000000024", duration_ms=3_605, reasoning=None, output_tokens=460, first_content_ms=2_683),
             _generation("0000000000000025", duration_ms=3_152, reasoning=None, output_tokens=604, first_content_ms=1_471),
             _generation("0000000000000026", duration_ms=981, reasoning=None, output_tokens=27, harness=True),
+            _generation("0000000000000027", duration_ms=1_000, reasoning=None, output_tokens=900, name="judge: answers the question"),
         ],
     )
     usage = _aggregate(session).generation_usage_json
@@ -93,7 +95,7 @@ def test_speed_is_tokens_over_each_agent_call_whole_duration(
     # 57.6, 145.6, 127.6 and 191.6 tok/s; the old window gave a median of 314.
     assert usage["median_output_tok_s"] == pytest.approx(136.6, abs=0.1)
     assert usage["output_tok_s_calls"] == 4
-    assert usage["generations"] == 6
+    assert usage["generations"] == 7
 
 
 def test_errored_generation_counts_as_time_but_not_as_reasoning(
@@ -412,6 +414,7 @@ def _generation(
     output_tokens: int = 20,
     first_content_ms: int | None = None,
     harness: bool = False,
+    name: str = "chat fixture-model",
 ) -> dict[str, object]:
     attributes: list[dict[str, object]] = [
         {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
@@ -446,7 +449,7 @@ def _generation(
         "traceId": TRACE_ID,
         "spanId": span_id,
         "parentSpanId": ROOT_SPAN_ID,
-        "name": "chat fixture-model",
+        "name": name,
         "startTimeUnixNano": str(START_NS),
         "endTimeUnixNano": str(START_NS + duration_ms * MS),
         "status": {"code": 2 if errored else 1},

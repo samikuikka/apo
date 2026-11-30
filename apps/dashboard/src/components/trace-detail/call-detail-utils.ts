@@ -103,3 +103,17 @@ export function getAncestorPath(call: any, allCalls: any[]): any[] {
   }
   return path;
 }
+
+/** Output tokens per second of one generation, over its whole duration.
+ * The window after the first streamed content is not used: a provider that
+ * buffers thinking or tool-call arguments sends it late. Null when tokens
+ * or timing are missing. */
+export function outputTokPerS(call: {
+  completion_tokens?: number | null;
+  latency_ms?: number | null;
+}): number | null {
+  const tokens = call.completion_tokens;
+  const latency = call.latency_ms;
+  if (!tokens || latency == null || latency <= 0) return null;
+  return tokens / (latency / 1000);
+}
