@@ -303,6 +303,8 @@ A `t.judge` request is sent at temperature 0 unless something sets it, most spec
 | Task or run judge config | `task("review", { judge: { temperature: 0.6 }, … })` |
 | Environment | `APO_JUDGE_TEMPERATURE=0.6` |
 
+`"off"` in any of the three places (`temperature: "off"`, `APO_JUDGE_TEMPERATURE=off`) sends no `temperature` at all. Use it for a judge model whose API rejects the parameter: Anthropic's Claude 5.5 models answer 400 "`temperature` is deprecated for this model", which otherwise shows as no verdict on every check. With `"off"` the judge metadata records no temperature, and `t.agent` sessions send none either.
+
 A value outside the wire's accepted range records a judge error on the check, before any request is made (the second judge and cascade mode included): 0 to 2 on the OpenAI-compatible wire, 0 to 1 on the Anthropic Messages wire, whose API rejects anything above 1. The temperature used is recorded on each check's judge metadata. It applies to `t.judge` only; `t.agent` sessions stay at 0.
 
 Some reasoning models recommend against greedy decoding: DeepSeek's guidance for its reasoning models is 0.5–0.7 (0.6) to avoid endless repetition. That only takes effect through endpoints that pass `temperature` on to the model (OpenRouter and Fireworks do; DeepSeek's own API ignores it for its reasoner). Verdicts at a non-zero temperature vary more between draws, so compare runs judged at the same setting.
