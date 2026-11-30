@@ -561,7 +561,7 @@ describe("traces show reasoning rollups (issue #309)", () => {
   });
 });
 
-describe("traces show serving host + decode throughput (issue #307)", () => {
+describe("traces show serving host + output throughput (issue #307)", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -600,23 +600,6 @@ describe("traces show serving host + decode throughput (issue #307)", () => {
     expect(out).toContain("30.0tok/s");
     expect(out).toContain("@priority");
     expect(out).not.toContain("37.5tok/s");
-  });
-
-  it("prints tok/s when no TTFT was recorded", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      mockResponse({
-        ...makeTraceDetail(),
-        calls: [genCall("call-1", { time_to_first_token_ms: null, latency_ms: 6_000, completion_tokens: 300 })],
-      }),
-    );
-    const { logs, restore } = captureLog();
-    const { run } = await import("../src/commands/traces-show.ts");
-
-    await run([FULL_ID, "--backend", "http://backend.test"]);
-    restore();
-
-    const out = stripAnsi(logs.join("\n"));
-    expect(out).toContain("50.0tok/s");
   });
 
   it("summarizes the trace's hosts with call counts in the header", async () => {

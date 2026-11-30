@@ -75,9 +75,9 @@ export function CallDetailHeader({
   const wholeTotal = wholeCallTokens(call);
   const cumulativeWhole = cumulative ? cumulativeWholeTokens(cumulative) : 0;
   const modelParams = extractModelParams(call);
-  // Output throughput (issue #307). Errored generations are excluded, matching the backend's
-  // run-level median: a call that died mid-stream reports a truncated
-  // token count, and its ratio would read as fabricated slowness.
+  // Errored generations are excluded, matching the backend's run-level
+  // median: a call that died mid-stream reports a truncated token count,
+  // and its ratio would read as fabricated slowness.
   const tokPerS = call.level === "ERROR" ? null : outputTokPerS(call);
   const summaryParts = formatMetaParts([
     call.model && call.model !== "unknown" ? getModelShort(call.model) : null,

@@ -944,7 +944,8 @@ class GenerationUsageSummary(SQLModel):
     slowest_call_id: str | None = None
     # Median output tokens per second of the agent's generations, each over
     # its whole duration (issue #307); harness and judge calls are left out.
-    # Null when no generation had both tokens and timing. ``output_tok_s_calls`` reports the coverage of that median.
+    # Null when none had both tokens and timing. ``output_tok_s_calls``
+    # reports the coverage of that median.
     median_output_tok_s: float | None = None
     output_tok_s_calls: int = 0
     reasoning_tokens: int | None = None

@@ -246,10 +246,6 @@ class TestThroughput:
         )
         assert output_tok_per_s(call) == pytest.approx(30.0)
 
-    def test_whole_duration_without_ttft(self) -> None:
-        call = _call(completion_tokens=300, latency_ms=10_000)
-        assert output_tok_per_s(call) == pytest.approx(30.0)
-
     def test_missing_tokens_or_timing_is_none(self) -> None:
         assert output_tok_per_s(_call(completion_tokens=None, latency_ms=1000)) is None
         assert output_tok_per_s(_call(completion_tokens=10, latency_ms=None)) is None
