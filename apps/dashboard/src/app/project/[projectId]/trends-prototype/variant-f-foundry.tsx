@@ -1,9 +1,6 @@
 // PROTOTYPE · Variant F: the TrueFoundry-shaped layout from the reference
-// moodboard, adapted to apo. Hero number first, ONE main chart carrying one
-// story (graded pass rate), model attribution in a quiet era band under the
-// chart instead of labels on the canvas, then small metric panels below.
-// Deliberately tests type sizes above the current design-system scale; see
-// NOTES.md. Throwaway.
+// moodboard, adapted to apo. Deliberately tests type sizes above the
+// current design-system scale; see NOTES.md. Throwaway.
 
 "use client";
 

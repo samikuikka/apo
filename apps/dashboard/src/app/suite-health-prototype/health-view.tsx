@@ -1,14 +1,14 @@
 "use client";
 
-// PROTOTYPE · the decision layer: the Suite Health list. Same content as
-// round 2's winning shape (one table, one metric, advisory), now wired into
-// the shared state so every call is reflected on Tasks and the task detail.
+// PROTOTYPE · the decision layer: the Suite Health list, wired into the
+// shared state so every call is reflected on Tasks and the task detail.
 
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   MIN_GRADED,
+  STUCK_STREAK,
   failingSinceLabel,
   formatDollars,
   lastFailedLabel,
@@ -42,7 +42,7 @@ export default function HealthView({
   const neverFailing = eligible
     .filter((t) => t.failed === 0 && !kept.has(t.taskId))
     .sort((a, b) => b.graded - a.graded);
-  const alwaysFailing = eligible.filter((t) => t.failStreak >= 8);
+  const alwaysFailing = eligible.filter((t) => t.failStreak >= STUCK_STREAK);
   const tooNew = tasks.filter((t) => t.graded < MIN_GRADED);
   const windowDays = neverFailing[0]?.windowDays ?? alwaysFailing[0]?.windowDays ?? null;
   const savings = [...runLess]
@@ -62,7 +62,7 @@ export default function HealthView({
         {neverFailing.length + kept.size} of {tasks.length} tests never failed
         {windowDays !== null ? ` in the last ${windowDays} days` : ""} ·{" "}
         {alwaysFailing.length} always failing ·{" "}
-        {eligible.filter((t) => t.failed > 0 && t.failStreak < 8).length} failed
+        {eligible.filter((t) => t.failed > 0 && t.failStreak < STUCK_STREAK).length} failed
         at least once
       </p>
       {runLess.size > 0 && (

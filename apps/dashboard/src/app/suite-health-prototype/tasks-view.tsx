@@ -1,9 +1,8 @@
-// PROTOTYPE · the ambient layer: the Tasks list with ONE new column, Last
-// Failed. Chip at top carries the aggregate; rows are clickable into the
-// evidence view; tasks the user called "run less" say so in place.
+// PROTOTYPE · the ambient layer: the Tasks list plus the Last Failed column.
 
 import {
   MIN_GRADED,
+  STUCK_STREAK,
   failingSinceLabel,
   formatDateTick,
   lastFailedLabel,
@@ -20,7 +19,7 @@ function latestOutcome(task: TaskHealth): { text: string; tone: string } {
 }
 
 function lastFailedCell(task: TaskHealth): { text: string; tone: string } {
-  if (task.failStreak >= 8 && task.graded >= MIN_GRADED) {
+  if (task.failStreak >= STUCK_STREAK && task.graded >= MIN_GRADED) {
     return { text: failingSinceLabel(task), tone: "text-destructive" };
   }
   const never = task.failed === 0 && task.graded >= MIN_GRADED;

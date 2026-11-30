@@ -1,8 +1,5 @@
 // PROTOTYPE · Variant E: the explicit flip pole. Pick a baseline and a
-// candidate batch run from the window (prev/next steppers, selection
-// persists in ?base=/?cand=), then diff per task. Tasks present in both runs
-// group by flip kind; "Only in baseline" / "Only in candidate" carry the
-// rest, which with 1-task-per-batch data is most rows. Throwaway (see
+// candidate batch run from the window, then diff per task. Throwaway (see
 // NOTES.md).
 
 "use client";

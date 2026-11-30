@@ -5,6 +5,7 @@
 import { Button } from "@/components/ui/button";
 import {
   MIN_GRADED,
+  STUCK_STREAK,
   failingSinceLabel,
   formatDollars,
   formatDateTick,
@@ -62,10 +63,9 @@ export default function TaskDetailView({
       </h1>
       <p className="mt-0.5 text-[11px] text-muted-foreground">{task.taskPath}</p>
 
-      {/* The verdict line: the one metric, with its evidence attached. */}
       <div className="mt-4 border border-border bg-card p-4">
         <p className="font-mono text-sm tabular-nums">
-          {task.failStreak >= 8 ? (
+          {task.failStreak >= STUCK_STREAK ? (
             <>
               <span className="text-destructive">failing {failingSinceLabel(task)}</span>
               <span className="text-muted-foreground"> · last {task.failStreak} runs</span>
@@ -112,7 +112,6 @@ export default function TaskDetailView({
         )}
       </div>
 
-      {/* The proof: every recent run, one square each. */}
       <section className="mt-6">
         <h2 className="text-sm font-semibold">Last {strip.length} Runs</h2>
         <p className="mt-0.5 text-xs text-muted-foreground">

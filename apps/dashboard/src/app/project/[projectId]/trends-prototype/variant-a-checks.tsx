@@ -1,7 +1,6 @@
 // PROTOTYPE · Variant A: one graded pass-rate line over the last 60 batch
-// runs, with model-change markers and cost/token sparklines below. The y
-// domain is pinned to 0..1: a zoomed axis turns noise into drama (the
-// Jenkins non-zero-axis failure mode).
+// runs. The y domain is pinned to 0..1: a zoomed axis turns noise into
+// drama (the Jenkins non-zero-axis failure mode).
 
 "use client";
 

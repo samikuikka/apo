@@ -1,8 +1,5 @@
-// PROTOTYPE · Variant D: the ambient flip pole. For each task with two or
-// more runs in the window, its two most recent runs compared, per task, with
-// no picking: regressions first, then newly errored, fixes, stable fails;
-// tasks still passing collapse to one line. An errored side renders as
-// error, never as failed. Throwaway (see NOTES.md).
+// PROTOTYPE · Variant D: the ambient flip pole. Each task's two most
+// recent runs compared, per task, with no picking. Throwaway (see NOTES.md).
 
 import {
   formatDateTick,
