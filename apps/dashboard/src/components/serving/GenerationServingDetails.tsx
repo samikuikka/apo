@@ -43,7 +43,7 @@ export function GenerationServingDetails({ identity, rates }: GenerationServingD
           {rows.map(([rowLabel, value]) => (
             <Fragment key={rowLabel}>
               <dt className="text-muted-foreground/70">{rowLabel}</dt>
-              <dd className="truncate font-mono text-foreground">{value}</dd>
+              <dd className="min-w-0 font-mono text-foreground [overflow-wrap:anywhere]">{value}</dd>
             </Fragment>
           ))}
         </dl>
