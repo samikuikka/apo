@@ -56,7 +56,6 @@ interface DemoTask {
   index: number;
   id: string;
   path: string;
-  /** Fixed per task, 1-8 weighted toward the 2-6 modal band. */
   checks: number;
   /** 0 easy .. 1 hard; spreads pass probability around the phase target. */
   difficulty: number;
@@ -242,9 +241,6 @@ function drawFailingChecks(total: number, rand: () => number): number {
   return Math.min(total, 1 + (rand() < 0.4 ? 1 : 0));
 }
 
-/** Forced beats first (error batch, docx schema regression, late harness
- * regression), standing traits next, everything else draws against the
- * phase's free probability adjusted by task difficulty. */
 function drawStatus(
   task: DemoTask,
   runNo: number,
@@ -291,8 +287,6 @@ function errorMessage(runNo: number, errorProne: boolean): string {
       : "executor timeout: task did not complete within 600s";
 }
 
-/** 1-3 runs per day plus one burst day of 5, trimmed or topped up until the
- * window holds exactly RUN_COUNT runs. */
 function buildDayCounts(rand: () => number): number[] {
   const counts = Array.from({ length: WINDOW_DAYS }, () => 0);
   for (let i = 0; i < WINDOW_DAYS; i++) {

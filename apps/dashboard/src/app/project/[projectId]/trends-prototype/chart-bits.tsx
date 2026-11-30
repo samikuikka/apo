@@ -11,7 +11,6 @@ export function Sparkline({
   values: (number | null)[];
   width: number;
   height: number;
-  /** Fixed domain top (rate strips pin 1); otherwise the data max. */
   max?: number;
 }) {
   const pad = 2;

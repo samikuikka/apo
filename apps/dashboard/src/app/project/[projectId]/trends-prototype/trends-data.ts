@@ -9,7 +9,6 @@ import type {
   AgentTaskRunSummary,
 } from "@/lib/agent-task-api";
 
-/** One point on the trend axis = one completed batch run, oldest first. */
 export type TrendPoint = {
   batchRunId: string;
   createdAt: string;
@@ -237,8 +236,7 @@ function toFlipRef(run: AgentTaskRunSummary, batchCreatedAt: string): FlipRunRef
   };
 }
 
-/** Two most recent in-window runs per task. Tasks with fewer than 2 runs in
- * the window are not flips; variant B shows their history. */
+/** Two most recent in-window runs per task; variant B shows their history. */
 export function buildTaskFlips(
   points: TrendPoint[],
   taskRuns: AgentTaskRunSummary[],

@@ -126,7 +126,6 @@ export default function SuiteHealthExperience({
   );
 }
 
-/** The one piece of prototype scaffolding: swap real and demo data. */
 function DataToggle({ demo, projectId }: { demo: boolean; projectId: string }) {
   const href = demo
     ? `/suite-health-prototype?project=${projectId}`

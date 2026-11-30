@@ -34,7 +34,6 @@ const everyNth = (n: number): Pattern => (runNo) =>
 /** Fails inside [from, to] only (regression window). */
 const between = (from: number, to: number): Pattern => (runNo) =>
   runNo >= from && runNo <= to ? "failed" : "passed";
-/** Fails from a run onward, never recovering. */
 const since = (from: number): Pattern => (runNo) => (runNo >= from ? "failed" : "passed");
 /** Errors every n-th run (infrastructure, not a verdict). */
 const errorsEvery = (n: number): Pattern => (runNo) =>
@@ -42,7 +41,6 @@ const errorsEvery = (n: number): Pattern => (runNo) =>
 
 interface FixtureTask {
   path: string;
-  /** First run the task exists in (default 1). */
   addedAtRun?: number;
   /** Outcome pattern per phase model; tasks missing a phase never ran it. */
   patterns: Partial<Record<(typeof PHASES)[number]["model"], Pattern>>;

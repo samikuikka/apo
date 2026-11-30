@@ -24,22 +24,22 @@ interface BatchPoint {
 }
 
 function buildTimeline(tasks: TaskHealth[]): BatchPoint[] {
-  const byBatch = new Map<string, HealthRun[]>();
+  // Keyed by run timestamp (fixture runs of one batch share it), not by
+  // batch id: real runs each carry their own started_at.
+  const byTime = new Map<string, HealthRun[]>();
   for (const task of tasks) {
     for (const run of task.runs) {
       if (!run.at) continue;
-      const list = byBatch.get(run.at);
+      const list = byTime.get(run.at);
       if (list) list.push(run);
-      else byBatch.set(run.at, [run]);
+      else byTime.set(run.at, [run]);
     }
   }
   const points: BatchPoint[] = [];
-  // Per-task bookkeeping as the timeline advances: first failure date and
-  // existence date, keyed by task id.
   const firstFail = new Map<string, string>();
   const seen = new Set<string>();
-  for (const at of [...byBatch.keys()].sort()) {
-    const runs = byBatch.get(at) ?? [];
+  for (const at of [...byTime.keys()].sort()) {
+    const runs = byTime.get(at) ?? [];
     const graded = runs.filter((r) => r.outcome !== "error");
     const passed = graded.filter((r) => r.outcome === "passed").length;
     const models = new Set<string>();
@@ -100,8 +100,6 @@ function LineChart({
   });
   if (current.length > 0) segments.push(current.join(" "));
 
-  // Model-change markers: where the distinct model set changes between
-  // consecutive batches.
   const markers: { i: number; label: string }[] = [];
   points.forEach((p, i) => {
     if (i === 0) return;

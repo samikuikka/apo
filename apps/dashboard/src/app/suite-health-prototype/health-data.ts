@@ -12,7 +12,6 @@ import type {
 
 export type HealthOutcome = "passed" | "failed" | "error";
 
-/** One task run reduced to what a health verdict needs. */
 export interface HealthRun {
   taskRunId: string;
   taskId: string;
@@ -62,17 +61,11 @@ export interface TaskHealth {
   reason: string;
 }
 
-/** Evidence window: the newest WINDOW_RUNS runs per task. */
 export const WINDOW_RUNS = 60;
-/** Graded (passed + failed) runs needed before any verdict is stated. */
 export const MIN_GRADED = 5;
-/** Graded runs per model before that model counts as a comparison facet. */
 export const MIN_FACET_GRADED = 3;
-/** Facet pass-rate spread that counts as "models disagree". */
 export const SPREAD_THRESHOLD = 0.25;
-/** Error share that reclassifies a task as an infrastructure problem. */
 export const ERROR_SHARE = 0.2;
-/** Consecutive most-recent failures (any model) that read as "stuck". */
 export const STUCK_STREAK = 8;
 
 export const PROTOTYPE_VARIANTS = [
@@ -107,7 +100,6 @@ function modelOf(run: AgentTaskRunSummary): string | null {
   );
 }
 
-/** Shape the real wire data into HealthRun[], newest last per task. */
 export function buildHealthRuns(
   batchRunsDesc: AgentTaskBatchRunSummary[],
   taskRuns: AgentTaskRunSummary[],
@@ -215,7 +207,6 @@ function classify(
   };
 }
 
-/** Turn one task's window of runs (newest last) into the review object. */
 export function classifyTaskHealth(
   taskId: string,
   taskPath: string,
@@ -289,7 +280,6 @@ export function classifyTaskHealth(
   };
 }
 
-/** Full real-data path: wire objects to classified tasks, attention first. */
 export function buildHealthData(
   batchRunsDesc: AgentTaskBatchRunSummary[],
   taskRuns: AgentTaskRunSummary[],
@@ -317,7 +307,6 @@ export function stateRank(state: HealthState): number {
   return STATE_RANK[state];
 }
 
-/** State → the one-line label the tables show in the Health column. */
 export function stateLabel(task: TaskHealth): string {
   switch (task.state) {
     case "saturated":
@@ -357,7 +346,6 @@ export function lastFailedLabel(task: TaskHealth): string {
   return formatDateTick(task.lastFailedAt);
 }
 
-/** For an always-failing task: when it last passed ("failing since"). */
 export function failingSinceLabel(task: TaskHealth): string {
   if (task.lastPassedAt === null) return "always";
   return `since ${formatDateTick(task.lastPassedAt)}`;

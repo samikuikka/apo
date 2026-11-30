@@ -1,7 +1,5 @@
 // PROTOTYPE · Variant B: task-by-run flakiness grid over the last 40 batch
-// runs. Cell fill carries state only (success = passed, destructive =
-// failed, muted with destructive border = error); a quiet gray cell means
-// the task did not run in that batch.
+// runs. A quiet gray cell means the task did not run in that batch.
 
 import {
   formatDateTick,
