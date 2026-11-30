@@ -78,6 +78,18 @@ export function formatTokenTotal(value: number | null, cacheRead?: number | null
 }
 
 /**
+ * A token total with the share of it read from cache, e.g.
+ * `148.7k tok (72% cached)`. Same guard as the count suffix.
+ */
+export function formatTokenTotalCacheShare(value: number | null, cacheRead?: number | null): string {
+  const share =
+    value != null && cacheRead != null && cacheRead > 0 && cacheRead <= value
+      ? ` (${Math.round((cacheRead / value) * 100)}% cached)`
+      : "";
+  return `${tokenFormat(value)} tok${share}`;
+}
+
+/**
  * Render an input → output token breakdown with the standard suffix,
  * e.g. `383→78 tok`. The arrow is the canonical "weird symbol" separator
  * used across every trace surface; the suffix is the unit. Both halves

@@ -247,28 +247,25 @@ function ChecksSummaryLine({ checks }: { checks: CheckResult[] }) {
   const sj = secondJudgeSummary(checks);
   const judged = sj.corroborated + sj.split + sj.unsure + sj.skipped;
   return (
-    <div className="flex items-center justify-between text-[12px]">
-      <div className="flex items-center gap-3">
-        <span className="text-muted-foreground">
-          <span className="font-medium text-foreground">{checksPassed}</span>/{checks.length} passed
+    <div className="flex items-center gap-3 text-[12px]">
+      <span className="text-muted-foreground">
+        <span className="font-medium text-foreground">{checksPassed}</span>/{checks.length} passed
+      </span>
+      {failedCount > 0 && (
+        <span className="inline-flex items-center gap-1 rounded-full bg-destructive/10 px-2 py-0.5 text-destructive">
+          {failedCount} failed
         </span>
-        {failedCount > 0 && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-destructive/10 px-2 py-0.5 text-destructive">
-            {failedCount} failed
-          </span>
-        )}
-        {judged > 0 && (
-          <span className="text-muted-foreground">
-            Second judge: <span className="text-foreground">{sj.corroborated}</span> corroborated
-            {sj.split > 0 && (
-              <span className="text-warning"> · judges split on {sj.split}</span>
-            )}
-            {sj.unsure > 0 && <> · {sj.unsure} unsure</>}
-            {sj.skipped > 0 && <> · {sj.skipped} skipped (value too large)</>}
-          </span>
-        )}
-      </div>
-      <span className="text-muted-foreground/60">Click to expand</span>
+      )}
+      {judged > 0 && (
+        <span className="text-muted-foreground">
+          Second judge: <span className="text-foreground">{sj.corroborated}</span> corroborated
+          {sj.split > 0 && (
+            <span className="text-warning"> · judges split on {sj.split}</span>
+          )}
+          {sj.unsure > 0 && <> · {sj.unsure} unsure</>}
+          {sj.skipped > 0 && <> · {sj.skipped} skipped (value too large)</>}
+        </span>
+      )}
     </div>
   );
 }
