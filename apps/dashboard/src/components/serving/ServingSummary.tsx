@@ -113,15 +113,17 @@ function FullSummary({
         )}
       </div>
 
-      <Table density="compact">
+      {/* Fixed layout: sizing the figures leaves the rest to the serving name, and the minimum keeps that rest
+          readable in a narrow panel, which scrolls instead. */}
+      <Table density="compact" className="min-w-[760px]">
         <TableHeader>
           <TableRow className="border-border hover:bg-transparent">
             <TableHead>Serving</TableHead>
-            <TableHead className="text-right">Calls</TableHead>
-            <TableHead className="text-right">Errors</TableHead>
-            <TableHead className="text-right">Whole-Call</TableHead>
-            <TableHead className="text-right">Streaming</TableHead>
-            <TableHead>Scopes</TableHead>
+            <TableHead className="w-16 text-right">Calls</TableHead>
+            <TableHead className="w-16 text-right">Errors</TableHead>
+            <TableHead className="w-32 text-right">Whole-Call</TableHead>
+            <TableHead className="w-32 text-right">Streaming</TableHead>
+            <TableHead className="w-40">Scopes</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -154,21 +156,21 @@ function GroupRow({
   const label = servingIdentityLabel(group.identity) || "Not reported";
   return (
     <TableRow className="border-border/60">
-      <TableCell>
+      <TableCell className="whitespace-normal [overflow-wrap:anywhere]">
         <div className="min-w-0">
           {onSelect ? (
             <button
               type="button"
               onClick={() => onSelect(group.identity)}
-              className="truncate text-left font-mono text-[12px] text-foreground underline-offset-2 hover:underline"
+              className="text-left font-mono text-[12px] text-foreground underline-offset-2 hover:underline"
             >
               {label}
             </button>
           ) : (
-            <span className="truncate font-mono text-[12px] text-foreground">{label}</span>
+            <span className="font-mono text-[12px] text-foreground">{label}</span>
           )}
           {group.identity.model && (
-            <span className="block truncate font-mono text-[11px] text-muted-foreground/70">
+            <span className="block font-mono text-[11px] text-muted-foreground/70">
               {group.identity.model}
             </span>
           )}
