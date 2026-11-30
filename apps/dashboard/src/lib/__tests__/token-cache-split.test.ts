@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import fc from "fast-check";
 import type { LoggedCall } from "@/components/trace-detail";
 import { callCacheTokens, computeCumulativeMetrics, wholeCallTokens, wholePromptTokens } from "@/lib/cumulative-metrics";
-import { formatInputCacheSplit, formatTokenBreakdown, formatTokenTotal } from "@/lib/format";
+import { formatInputCacheSplit, formatTokenBreakdown, formatTokenTotal, formatTokenTotalCacheShare } from "@/lib/format";
 
 function call(overrides: Partial<LoggedCall> & { id: string }): LoggedCall {
   return {
@@ -28,6 +28,12 @@ describe("token labels with a prompt cache", () => {
     // A pre-#131 legacy row: its columns are net of cache, so the reads are
     // not part of the 4 and the suffix would claim more than it.
     expect(formatTokenBreakdown(4, 365, 33_746)).toBe("4→365 tok");
+  });
+
+  it("gives the cached share of a total as a percentage, under the same guard", () => {
+    expect(formatTokenTotalCacheShare(148_662, 106_955)).toBe("148.7k tok (72% cached)");
+    expect(formatTokenTotalCacheShare(383, 0)).toBe("383 tok");
+    expect(formatTokenTotalCacheShare(4, 33_746)).toBe("4 tok");
   });
 
   it("splits the input into disjoint cache parts, not out of a reported total", () => {

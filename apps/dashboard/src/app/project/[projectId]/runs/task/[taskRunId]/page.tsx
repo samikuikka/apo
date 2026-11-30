@@ -35,7 +35,7 @@ import { TaskRunDetailBody } from "./task-run-detail-body";
 import { RunHeaderMetadata, type RunHeaderFacts } from "./run-header-details";
 import { TaskRunAutoRefresh } from "@/components/agent-task-execution/task-run-auto-refresh";
 import { OutcomeSummary } from "@/components/run-outcome";
-import { formatTokenTotal, formatCostMicro } from "@/lib/format";
+import { formatTokenTotal, formatTokenTotalCacheShare, formatCostMicro } from "@/lib/format";
 import { getProject } from "@/lib/projects-api";
 import { detailTitle, taskName } from "@/lib/page-title";
 import GenerationExecutionNotice from "@/components/generation-execution-notice";
@@ -282,7 +282,7 @@ export default async function TaskRunDetailPage({
             costText={`${formatCostMicro(taskRun.total_cost)}${costIsPartial ? " partial" : ""}`}
             tokensText={
               taskRun.total_tokens != null
-                ? formatTokenTotal(taskRun.total_tokens, taskRun.generation_usage?.cache_read_tokens)
+                ? formatTokenTotalCacheShare(taskRun.total_tokens, taskRun.generation_usage?.cache_read_tokens)
                 : null
             }
             modelText={taskRun.run_configuration?.model ?? taskRun.primary_model ?? null}
@@ -376,7 +376,7 @@ export default async function TaskRunDetailPage({
                 icon: DollarSign,
                 value: `${formatCostMicro(taskRun.total_cost)}${costIsPartial ? " partial" : ""}`,
                 label: taskRun.total_tokens != null
-                  ? `${formatTokenTotal(taskRun.total_tokens, taskRun.generation_usage?.cache_read_tokens)}${generationErrors > 0 ? " partial" : ""}`
+                  ? `${formatTokenTotalCacheShare(taskRun.total_tokens, taskRun.generation_usage?.cache_read_tokens)}${generationErrors > 0 ? " partial" : ""}`
                   : "cost",
               },
               // Reasoning rollup (issue #309): unknown renders as an em dash;
@@ -400,15 +400,14 @@ export default async function TaskRunDetailPage({
                 : (taskRun.total_tokens ?? 0) > 0
                   ? [{ icon: Brain, key: "reasoning", value: "—", label: "reasoning" }]
                   : []),
-              // Median decode throughput (issue #307): the number host
-              // comparisons are about: output tokens over the decode
-              // window. Only shown when at least one call measured it.
+              // Median output throughput (issue #307). Only shown when at
+              // least one call measured it.
               ...(taskRun.generation_usage?.median_output_tok_s != null
                 ? [{
                     icon: Gauge,
                     key: "speed",
-                    value: `${formatTokPerS(taskRun.generation_usage.median_output_tok_s)} med`,
-                    label: "decode",
+                    value: formatTokPerS(taskRun.generation_usage.median_output_tok_s),
+                    label: "med",
                   }]
                 : []),
             ]}
