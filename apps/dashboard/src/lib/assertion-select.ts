@@ -27,6 +27,18 @@ export function buildAssertionParam(
 }
 
 /**
+ * Build the URL param value that targets a check: its row opens, and the
+ * assertion's drawer when one is named. Without an assertion the value is
+ * `<checkId>::`, which selects no drawer.
+ */
+export function buildCheckTargetParam(
+  checkId: string,
+  assertionId: string | undefined,
+): string {
+  return `${checkId}${SEPARATOR}${assertionId ?? ""}`;
+}
+
+/**
  * Extract the check-id half of the URL param value (whatever comes before
  * `::`). Unlike `parseOwnAssertionId`, this answers "which check is being
  * targeted?" for a component that doesn't know the check list — e.g. the

@@ -9,7 +9,7 @@ import type {
 } from "@/lib/agent-task-api";
 import { CodeViewer } from "@/components/CodeViewer";
 import { useUrlParam } from "@/hooks/use-url-state";
-import { buildAssertionParam } from "@/lib/assertion-select";
+import { buildCheckTargetParam } from "@/lib/assertion-select";
 import { cn } from "@/lib/utils";
 import {
   buildFileDiagnostics,
@@ -110,8 +110,7 @@ export function WholeTestFile({
               onDiagnosticClick={(line) => {
                 const target = targets.get(line);
                 if (!target) return;
-                const param = buildAssertionParam(target.checkId, target.assertionId);
-                if (param !== null) setAssertionParam(param);
+                setAssertionParam(buildCheckTargetParam(target.checkId, target.assertionId));
                 setOpen(false);
               }}
             />

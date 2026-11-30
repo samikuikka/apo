@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronRight, PenLine } from "lucide-react";
 import { useUrlParam } from "@/hooks/use-url-state";
 import type {
@@ -13,7 +13,11 @@ import type {
 import { buildCheckDiagnostics } from "@/lib/check-diagnostics";
 import { resolveCheckBlock } from "@/lib/extract-check-block";
 import { locateAssertionsInBlock } from "@/lib/locate-assertion";
-import { buildAssertionParam, parseOwnAssertionId } from "@/lib/assertion-select";
+import {
+  buildAssertionParam,
+  parseCheckIdFromAssertionParam,
+  parseOwnAssertionId,
+} from "@/lib/assertion-select";
 import { secondJudgeAgreementLine, secondJudgeFacts, secondJudgeTakeaway } from "@/lib/second-judge";
 import { cn } from "@/lib/utils";
 import { AssertionDrawer } from "./assertion-drawer";
@@ -65,9 +69,6 @@ export function ExpandableCheckItem({
   const unsupported = !passed && item.outcome === "unsupported";
   const id = String(item.id ?? `Check ${index + 1}`);
   const corrected = item.correction != null && item.recorded_pass !== undefined;
-  // Which checks are expanded is bulk, ephemeral state: keep it local rather
-  // than bloating the URL. (The focused assertion drawer is the URL-synced bit.)
-  const [expanded, setExpanded] = useState(false);
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const reasoning = typeof item.reasoning === "string" ? item.reasoning : "";
   const judgeAssertion = item.assertions?.find((a) => a.judge);
@@ -121,16 +122,25 @@ export function ExpandableCheckItem({
 
   const ownAssertionId = parseOwnAssertionId(assertionParam, id);
 
-  // A shared link points at a specific assertion. If it lives in this check,
-  // auto-expand the row so the drawer is visible without an extra click.
-  // Done during render (prev-prop comparison) to avoid a stale-state flash.
-  const [prevOwnAssertionId, setPrevOwnAssertionId] = useState(ownAssertionId);
-  if (ownAssertionId !== prevOwnAssertionId) {
-    setPrevOwnAssertionId(ownAssertionId);
-    if (ownAssertionId && item.assertions?.some((a) => a.id === ownAssertionId)) {
-      setExpanded(true);
-    }
+  // Which checks are expanded is bulk, ephemeral state: keep it local rather
+  // than bloating the URL. The URL names at most one check (a shared link, or
+  // an Inspect mark in the whole test file): that row is open from its first
+  // render, because the list mounts with the param already set, and opens
+  // when the param moves onto it later.
+  const targeted = parseCheckIdFromAssertionParam(assertionParam) === id;
+  const [expanded, setExpanded] = useState(targeted);
+  const [prevTargeted, setPrevTargeted] = useState(targeted);
+  if (targeted !== prevTargeted) {
+    setPrevTargeted(targeted);
+    if (targeted) setExpanded(true);
   }
+
+  // A row that mounts as the target can sit anywhere in a long list.
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [targetedAtMount] = useState(targeted);
+  useEffect(() => {
+    if (targetedAtMount) rowRef.current?.scrollIntoView({ block: "start" });
+  }, [targetedAtMount]);
 
   const selectedLine = (() => {
     if (!ownAssertionId || !checkBlock) return null;
@@ -182,14 +192,16 @@ export function ExpandableCheckItem({
 
   return (
     <div
+      ref={rowRef}
       className={cn(
-        "group border-b border-border last:border-b-0 transition-colors",
+        "group scroll-mt-16 border-b border-border last:border-b-0 transition-colors",
         expanded ? "bg-card/30" : "hover:bg-card/20",
       )}
     >
       <div className="relative">
         <button
           type="button"
+          aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
           className="flex w-full items-center gap-3 px-4 py-3 text-left"
         >

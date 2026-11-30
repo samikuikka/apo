@@ -48,6 +48,7 @@ vi.mock("@/lib/extract-check-block", () => ({ extractCheckBlock: () => null }));
 vi.mock("@/lib/locate-assertion", () => ({ locateAssertionsInBlock: () => [] }));
 vi.mock("@/lib/assertion-select", () => ({
   buildAssertionParam: () => null,
+  parseCheckIdFromAssertionParam: () => null,
   parseOwnAssertionId: () => null,
 }));
 
