@@ -55,16 +55,6 @@ param entirely and hides the bar.
   gets a clamped band, everything collapses to rails, and reading surfaces
   can escape their surroundings entirely.
 
-## How to view
-
-The dashboard dev server is already running in this checkout on port 3002
-(`pnpm dev` in apps/dashboard; it reuses the existing instance).
-
-- Run page: `http://localhost:3002/project/47dbef032d05/runs/task/run_7bc13bc61336fa5581180f92?tab=checks&chrome=0`
-- Trace page: `http://localhost:3002/project/47dbef032d05/traces/bc5baa0e8422b37ef5368f9a58febc53?chrome=0`
-  (start at 0 = Original, then flip with the arrows or arrow keys through
-  A/B/C; compose with `?observation=`)
-
 ## Measured (screenshots at 1280x800, 2026-11-18)
 
 Run page, distance from viewport top to the first check card:

@@ -400,8 +400,6 @@ export default async function TaskRunDetailPage({
                 : (taskRun.total_tokens ?? 0) > 0
                   ? [{ icon: Brain, key: "reasoning", value: "—", label: "reasoning" }]
                   : []),
-              // Median output throughput (issue #307). Only shown when at
-              // least one call measured it.
               ...(taskRun.generation_usage?.median_output_tok_s != null
                 ? [{
                     icon: Gauge,

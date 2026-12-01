@@ -698,6 +698,7 @@ export function judgeTemperature(
   configured?: JudgeTemperature,
   wire: JudgeWire = "openai-compatible",
 ): number | undefined {
+  // `configured === "off"` also narrows the type for the range check below.
   if (configured === "off" || judgeTemperatureOff(configured)) return undefined;
   const max = wire === "anthropic" ? 1 : 2;
   const raw = process.env.APO_JUDGE_TEMPERATURE?.trim();
