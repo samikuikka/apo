@@ -27,7 +27,7 @@ export type HealthState =
   | "erroring" // high error share: infrastructure, not a verdict signal
   | "quiet" // every graded run passed, but only one model ran it
   | "saturated" // every graded run passed under 2+ models: prune or harden
-  | "stuck" // long all-fail streak under every model: inspect the task
+  | "stuck" // long trailing all-fail streak: inspect the task
   | "steady" // mixed outcomes, similar across models
   | "healthy"; // models disagree: the task separates setups
 
@@ -175,6 +175,11 @@ function classify(
     };
   }
   const everywhere = facets.length >= 2 ? "under every model that ran it" : "under the only model that ran it";
+  // The streak itself is model-blind, so "under every model" is only true
+  // when no graded run in the window passed at all, and only models with
+  // enough graded runs to facet are claimed at all.
+  const everywhereTruthful =
+    counts.failed === counts.graded && facets.length >= 1 ? ` ${everywhere}` : "";
   if (counts.failed === 0) {
     if (facets.length >= 2) {
       return {
@@ -190,7 +195,7 @@ function classify(
   if (failStreak >= STUCK_STREAK) {
     return {
       state: "stuck",
-      reason: `Failed the last ${failStreak} runs ${everywhere}. Inspect the task or accept it as known-hard.`,
+      reason: `Failed the last ${failStreak} runs${everywhereTruthful}. Inspect the task or accept it as known-hard.`,
     };
   }
   if (spread !== null && spread >= SPREAD_THRESHOLD) {
