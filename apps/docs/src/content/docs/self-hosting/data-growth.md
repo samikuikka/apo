@@ -111,6 +111,11 @@ up 68 GB of cache. `up --build` prunes dangling images and caps the build
 cache at 10 GB after every deploy; raise, lower, or disable the cap with
 the `APO_BUILD_CACHE_KEEP_GB` host environment variable (`0` disables).
 
+The cache also holds the pnpm, npm, and pip package stores that make a
+rebuild after a dependency bump copy packages instead of downloading them.
+They count toward the same cap, and a lower cap makes rebuilds slower, not
+broken: an evicted store is simply downloaded again on the next build.
+
 ## Per-project overrides
 
 The deployment default is a blunt instrument, a scratch project and a

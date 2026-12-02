@@ -1,18 +1,41 @@
+# ---- SDK manifest with the release version zeroed ----
+# An SDK release changes only the version line of the SDK manifest, and the
+# dashboard's dependency install is keyed on that manifest. Zeroing the
+# version turns it into an input the install can cache on: a copy is matched
+# by content, so an unchanged zeroed manifest means a cached install. The
+# fixed timestamp keeps that content identical between builds. The real
+# manifest still ships, copied with the sources further down.
+FROM node:22-slim AS sdk-manifest
+COPY packages/sdk/package.json /sdk/package.json
+RUN sed -i -E 's/^  "version": "[^"]*"/  "version": "0.0.0"/' /sdk/package.json \
+    && touch -d @0 /sdk/package.json /sdk
+
 FROM node:22-slim AS builder
 
 WORKDIR /app
+
+# Tools come before any manifest: a dependency bump must not reinstall apt
+# and pnpm packages, only the project's own dependencies.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && rm -rf /var/lib/apt/lists/*
+# pnpm >=11 may resolve its standalone @pnpm/exe binary from npm, which
+# needs libatomic.so.1, absent from node slim images.
+RUN npm install -g pnpm@12.16.1
+
+# @apo-ai/cli is not a dashboard dependency, so its manifest stays out of the
+# image: a CLI release bump would otherwise invalidate the install layer below.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/dashboard/package.json ./apps/dashboard/package.json
-COPY packages/sdk/package.json ./packages/sdk/package.json
-COPY packages/cli/package.json ./packages/cli/package.json
-# pnpm >=11 may resolve its standalone @pnpm/exe binary from npm, which
-# needs libatomic.so.1 — absent from node slim images.
-RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
-    && rm -rf /var/lib/apt/lists/* \
-    && npm install -g pnpm@12.16.1 && pnpm install --frozen-lockfile
+COPY --from=sdk-manifest /sdk/package.json ./packages/sdk/package.json
+# --filter dashboard... installs only what the dashboard and the SDK need;
+# the unfiltered install also pulled in every example service's dependencies.
+# The cache mount keeps the package store across builds, so a dependency
+# change copies packages from the local store instead of downloading them.
+RUN --mount=type=cache,target=/pnpm/store,sharing=locked \
+    pnpm install --frozen-lockfile --filter dashboard... --store-dir=/pnpm/store
 
 COPY apps/dashboard/ ./apps/dashboard/
-COPY packages/ ./packages/
+COPY packages/sdk/ ./packages/sdk/
 
 WORKDIR /app/apps/dashboard
 ARG BACKEND_URL=http://backend:8000

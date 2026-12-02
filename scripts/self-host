@@ -17,7 +17,8 @@ Usage: scripts/self-host <command> [options]
 Commands:
   init                Create or update the installation environment file.
   doctor              Validate the environment file and Compose configuration.
-  up                  Start the installation (runs doctor first).
+  up [--build] [SERVICE...]
+                      Start the installation (runs doctor first).
   rotate-auth-secret  Generate a new AUTH_SECRET and recreate services.
   help                Show this help.
 
@@ -27,8 +28,11 @@ Options:
   --public-url URL            Public origin (required for server)
   --database sqlite|postgres  Database backend (default: sqlite)
   --ingress caddy|cloudflare-tunnel  Server ingress mode (default: caddy; server only)
-  --build                     Rebuild images before starting (up only; prunes
-                              dangling images and caps build cache afterward)
+  --build                     Rebuild images before starting, one image at a
+                              time (up only; prunes dangling images and caps
+                              build cache afterward). SERVICE names limit the
+                              rebuild and restart to those services; the
+                              default is every service that builds an image.
   --yes                       Skip confirmation (rotate-auth-secret only)
 
 Environment:
@@ -220,14 +224,44 @@ cmd_doctor() {
   _ok "doctor: ok ($warnings warning(s))"
 }
 
+# Services that define an image build: the ones `up --build` has to rebuild.
+# Reads them off the rendered Compose config, where a service is a two-space
+# key and its `build:` section a four-space key.
+_buildable_services() {
+  local env_file="$1"; shift
+  docker compose --env-file "$env_file" "$@" config \
+    | awk '/^  [^ ].*:$/ { svc = $1 } /^    build:/ { print svc }' \
+    | tr -d ':'
+}
+
 cmd_up() {
   local env_file="$_DEFAULT_ENV_FILE" build=false
-  while [[ $# -gt 0 ]]; do case "$1" in --env-file) env_file="$2"; shift 2 ;; --build) build=true; shift ;; *) _die_usage "up: unknown option '$1'" ;; esac; done
+  local services=()
+  while [[ $# -gt 0 ]]; do case "$1" in --env-file) env_file="$2"; shift 2 ;; --build) build=true; shift ;; -*) _die_usage "up: unknown option '$1'" ;; *) services+=("$1"); shift ;; esac; done
   env_file="$(_resolve_env_file "$env_file")"; cmd_doctor --env-file "$env_file"; _require_cmd docker
   mapfile -t cf < <(_select_compose_files "$env_file"); local ca=(); for f in "${cf[@]}"; do ca+=(-f "$f"); done
-  local ua=("up" "-d"); $build && ua+=("--build")
-  docker compose --env-file "$env_file" "${ca[@]}" "${ua[@]}"
-  $build && _prune_build_artifacts
+  local compose=(docker compose --env-file "$env_file" "${ca[@]}")
+  if $build; then
+    local buildable=(); mapfile -t buildable < <(_buildable_services "$env_file" "${cf[@]}")
+    if [[ ${#services[@]} -eq 0 ]]; then services=("${buildable[@]}"); else
+      local svc
+      for svc in "${services[@]}"; do
+        [[ " ${buildable[*]} " == *" $svc "* ]] || _die "up: '$svc' builds no image (services with a build: ${buildable[*]:-none})"
+      done
+    fi
+    # One image at a time. `up --build` hands every image to a single parallel
+    # bake, and on a small host the Next, Astro, and npm builds then fight for
+    # the same cores: on a 4-core server that stretched each dependency install
+    # past three minutes and the whole deploy to twelve.
+    for svc in "${services[@]}"; do
+      _ok "up: building $svc"
+      "${compose[@]}" build "$svc"
+    done
+    "${compose[@]}" up -d --no-build "${services[@]}"
+    _prune_build_artifacts
+  else
+    "${compose[@]}" up -d "${services[@]}"
+  fi
   local profile; profile="$(grep -E '^APO_DEPLOYMENT_PROFILE=' "$env_file" | head -1 | cut -d= -f2-)"
   if [[ "$profile" == "server" ]]; then _ok "up: started. Verify: scripts/public-ingress-smoke.sh"; else _ok "up: started. Open http://localhost:3000"; fi
 }

@@ -189,6 +189,23 @@ APO_DISPOSABLE_DOMAIN_ALLOWLIST=example-you-trust.com,another.example
 
 **Deliverability:** to land in inboxes rather than spam, send from a domain you own and add the SPF/DKIM/DMARC records your provider generates. A quick free option is [Resend](https://resend.com) (3,000 emails/month, 100/day free) — sign up, verify your domain, and point `EMAIL_TRANSPORT_URL` at its SMTP relay.
 
+## Rebuilding after an update
+
+Pull, then run `scripts/self-host up --build`. It builds one image at a time
+(`backend` and `frontend`, plus `docs` when the docs overlay is selected),
+because three Next, Astro, and npm builds at once on a small host fight for
+the same cores. Name services to rebuild and restart only those, for example
+`scripts/self-host up --build backend`. If you build by hand instead, prefer
+one service per `docker compose build` command on a small host.
+
+Each image is layered so that only the steps whose input changed run again:
+base tools first, dependency manifests next, the SDK and demo tree after, and
+the most frequently edited sources last. The pnpm, npm, and pip downloads are
+kept in BuildKit cache mounts, so a dependency bump copies packages from the
+local store instead of downloading them again. The first build after a
+Dockerfile changes is a full one; later builds reuse everything that did not
+change.
+
 ## Readiness endpoint
 
 `GET /health/ready` is the operator-grade probe. It returns 200 when the deployment is actually usable and 503 otherwise. Checks include:
