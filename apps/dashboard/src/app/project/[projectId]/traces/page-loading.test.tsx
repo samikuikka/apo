@@ -14,6 +14,8 @@ vi.mock("@/lib/traces-api", () => ({
 }));
 vi.mock("./traces-page-client", () => ({ TracesPageClient: () => null }));
 
+import { getProject } from "@/lib/projects-api";
+import { listTraces } from "@/lib/traces-api";
 import TracesPage from "./page";
 
 describe("Traces page", () => {
@@ -27,5 +29,26 @@ describe("Traces page", () => {
       new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 100)),
     ]);
     expect(rendered).toBe(true);
+  });
+
+  it("starts fetching project permissions concurrently with the trace list", async () => {
+    let resolveList: () => void = () => {};
+    vi.mocked(listTraces).mockImplementationOnce(
+      () => new Promise((resolve) => {
+        resolveList = () => resolve({ data: [], totalCount: 0, page: 0, pageSize: 40, totalPages: 0 });
+      }),
+    );
+    vi.mocked(getProject).mockClear();
+
+    const pagePromise = TracesPage({
+      params: Promise.resolve({ projectId: "acme" }),
+      searchParams: Promise.resolve({}),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(listTraces).toHaveBeenCalled();
+    expect(getProject).toHaveBeenCalledWith("acme");
+
+    resolveList();
+    await pagePromise;
   });
 });

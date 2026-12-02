@@ -240,7 +240,6 @@ class TestRollupHelpers:
 
 class TestThroughput:
     def test_whole_duration_whenever_the_first_token_arrived(self) -> None:
-        # 300 tokens over the 10s call, not over the 8s after the first token.
         call = _call(
             completion_tokens=300, latency_ms=10_000, time_to_first_token_ms=2_000
         )

@@ -36,6 +36,7 @@ import { RunHeaderMetadata, type RunHeaderFacts } from "./run-header-details";
 import { TaskRunAutoRefresh } from "@/components/agent-task-execution/task-run-auto-refresh";
 import { OutcomeSummary } from "@/components/run-outcome";
 import { formatTokenTotal, formatTokenTotalCacheShare, formatCostMicro } from "@/lib/format";
+import { formatTokPerS } from "@/lib/serving-types";
 import { getProject } from "@/lib/projects-api";
 import { detailTitle, taskName } from "@/lib/page-title";
 import GenerationExecutionNotice from "@/components/generation-execution-notice";
@@ -105,12 +106,6 @@ function runHeaderFacts(run: AgentTaskRunDetail, projectId: string): RunHeaderFa
     batchHref: `/project/${projectId}/runs/${run.batch_run_id}`,
     startedAt: run.started_at,
   };
-}
-
-/** tok/s with one decimal under 100 and integers above: the precision a
- * host comparison can actually read (issue #307). */
-function formatTokPerS(value: number): string {
-  return `${value < 100 ? value.toFixed(1) : Math.round(value)} tok/s`;
 }
 
 /** Chip value that deep-links into the trace observation behind a max

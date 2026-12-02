@@ -689,7 +689,7 @@ export function judgeTemperatureOff(configured?: JudgeTemperature): boolean {
  * for models whose API rejects the parameter (Anthropic's Claude 5.5 answers
  * 400 "`temperature` is deprecated for this model"). A value outside
  * the wire's accepted range is a configuration error, so it throws rather than
- * being sent and rejected by the provider on every check — [0, 2] on the
+ * being sent and rejected by the provider on every check: [0, 2] on the
  * OpenAI-compatible wire, [0, 1] on the Anthropic Messages wire, whose API
  * rejects anything above 1. `t.judge` validates before any request (second
  * judge and cascade included) and records the error on the check.
@@ -698,10 +698,10 @@ export function judgeTemperature(
   configured?: JudgeTemperature,
   wire: JudgeWire = "openai-compatible",
 ): number | undefined {
-  // `configured === "off"` also narrows the type for the range check below.
-  if (configured === "off" || judgeTemperatureOff(configured)) return undefined;
-  const max = wire === "anthropic" ? 1 : 2;
+  if (configured === "off") return undefined;
   const raw = process.env.APO_JUDGE_TEMPERATURE?.trim();
+  if (configured === undefined && raw?.toLowerCase() === "off") return undefined;
+  const max = wire === "anthropic" ? 1 : 2;
   const fromEnv = raw ? Number(raw) : undefined;
   const value = configured ?? fromEnv ?? 0;
   if (!Number.isFinite(value) || value < 0 || value > max) {

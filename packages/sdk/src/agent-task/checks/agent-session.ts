@@ -964,6 +964,7 @@ export function createAgentMethod(
       return;
     }
 
+    const omitTemperature = judgeTemperatureOff(effective.temperature);
     const run = () =>
       runAgentSession({
         instruction,
@@ -971,7 +972,7 @@ export function createAgentMethod(
         baseURL: effective.baseURL,
         apiKey: effective.apiKey,
         provider: effective.provider,
-        omitTemperature: judgeTemperatureOff(effective.temperature),
+        omitTemperature,
         evidence: evidence ?? { deliverables: {} },
         scope: judgeScope,
         exhibits,
@@ -1033,7 +1034,7 @@ export function createAgentMethod(
 
       const judge: JudgeMetadata = {
         model: effective.model,
-        ...(judgeTemperatureOff(effective.temperature) ? {} : { temperature: 0 }),
+        ...(omitTemperature ? {} : { temperature: 0 }),
         tokens: {
           input: result.usage.input_tokens,
           output: result.usage.output_tokens,

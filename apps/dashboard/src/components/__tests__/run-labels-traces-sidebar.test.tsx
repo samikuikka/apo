@@ -213,4 +213,24 @@ describe("Traces span filters", () => {
     expect(screen.queryByRole("option", { name: "old-project" })).toBeNull();
     fetchFacets.mockRestore();
   });
+
+  it("does not fetch options for a new project while Span Search is collapsed", async () => {
+    const fetchFacets = vi.spyOn(tracesApi, "fetchSpanFieldFacets").mockResolvedValue({
+      services: [{ value: "svc", count: 1 }],
+      operations: [],
+    });
+    const user = userEvent.setup();
+    const { rerender } = render(<TraceFilterControls projectId="acme" filters={filters()} actions={actions()} />);
+    await user.click(screen.getByRole("button", { name: "Span Search" }));
+    expect(fetchFacets).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Span Search" }));
+
+    rerender(<TraceFilterControls projectId="other" filters={filters()} actions={actions()} />);
+    expect(fetchFacets).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "Span Search" }));
+    expect(fetchFacets).toHaveBeenCalledTimes(2);
+    expect(fetchFacets).toHaveBeenLastCalledWith("other", expect.any(AbortSignal));
+    fetchFacets.mockRestore();
+  });
 });

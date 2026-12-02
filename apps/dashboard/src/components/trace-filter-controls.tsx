@@ -412,14 +412,20 @@ export function TraceFilterControls({
   filterOptions,
   labelFacets = null,
 }: FilterControlsProps) {
-  // Track which accordion sections are expanded
   const [expanded, setExpanded] = useState<string[]>(["time", "environment"]);
-  const [spanAttempt, setSpanAttempt] = useState(0);
+  const spanSearchOpen = expanded.includes("span-search");
+  const [spanRequest, setSpanRequest] = useState<{ projectId: string; attempt: number } | null>(null);
   const [spanFields, setSpanFields] = useState<SpanFieldsState | null>(null);
   const currentSpanFields = spanFields?.projectId === projectId ? spanFields : null;
+  const activeSpanAttempt =
+    spanRequest?.projectId === projectId
+      ? spanRequest.attempt
+      : spanSearchOpen
+        ? 1
+        : 0;
 
   useEffect(() => {
-    if (spanAttempt === 0) return;
+    if (activeSpanAttempt === 0) return;
     const controller = new AbortController();
     setSpanFields({ projectId, kind: "loading" });
     fetchSpanFieldFacets(projectId, controller.signal).then((facets) => {
@@ -427,10 +433,12 @@ export function TraceFilterControls({
       setSpanFields(facets ? { projectId, kind: "ready", facets } : { projectId, kind: "error" });
     });
     return () => controller.abort();
-  }, [projectId, spanAttempt]);
+  }, [projectId, activeSpanAttempt]);
 
   const toggleExpanded = (value: string) => {
-    if (value === "span-search" && spanAttempt === 0) setSpanAttempt(1);
+    if (value === "span-search" && spanRequest?.projectId !== projectId) {
+      setSpanRequest({ projectId, attempt: 1 });
+    }
     setExpanded((prev) =>
       prev.includes(value)
         ? prev.filter((v) => v !== value)
@@ -496,7 +504,11 @@ export function TraceFilterControls({
           {currentSpanFields?.kind === "error" && (
             <p className="text-xs text-muted-foreground">
               Could not load service and operation options.{' '}
-              <button type="button" className="underline" onClick={() => setSpanAttempt((attempt) => attempt + 1)}>
+              <button
+                type="button"
+                className="underline"
+                onClick={() => setSpanRequest({ projectId, attempt: activeSpanAttempt + 1 })}
+              >
                 Retry
               </button>
             </p>

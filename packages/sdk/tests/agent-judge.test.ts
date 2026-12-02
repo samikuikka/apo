@@ -872,3 +872,52 @@ describe("t.agent — compute tool", () => {
     expect(pub.evaluateComputeExpression("0.1+0.2").text ?? "").toBe("0.3");
   });
 });
+
+describe("t.agent temperature", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  async function runWithJudge(judgeConfig: { model: string; apiKey: string; temperature?: number | "off" }) {
+    const fetchMock = scriptFetch([
+      toolCallTurn("1", "finish_verdict", { reasoning: "ok", pass: true }),
+    ]);
+    resetFlowChecks();
+    defineCheck("agent-temp", async (t) => {
+      await t.agent("PASS always.");
+    });
+    const [result] = await runTraceChecks({
+      snapshot,
+      deliverables: { answer: "42" },
+      judgeConfig,
+    });
+    const body = JSON.parse((fetchMock.mock.calls[0]![1] as RequestInit).body as string) as Record<string, unknown>;
+    return { body, judge: result?.assertions[0]?.judge };
+  }
+
+  it("sends and records temperature 0 by default", async () => {
+    const { body, judge } = await runWithJudge(JUDGE);
+    expect(body.temperature).toBe(0);
+    expect(judge?.temperature).toBe(0);
+  });
+
+  it('omits temperature from request and metadata when judge.temperature is "off"', async () => {
+    const { body, judge } = await runWithJudge({ ...JUDGE, temperature: "off" });
+    expect(body).not.toHaveProperty("temperature");
+    expect(judge).not.toHaveProperty("temperature");
+  });
+
+  it("omits temperature when APO_JUDGE_TEMPERATURE=off", async () => {
+    vi.stubEnv("APO_JUDGE_TEMPERATURE", "off");
+    const { body, judge } = await runWithJudge(JUDGE);
+    expect(body).not.toHaveProperty("temperature");
+    expect(judge).not.toHaveProperty("temperature");
+  });
+
+  it("keeps temperature 0 when a numeric config overrides APO_JUDGE_TEMPERATURE=off", async () => {
+    vi.stubEnv("APO_JUDGE_TEMPERATURE", "off");
+    const { body, judge } = await runWithJudge({ ...JUDGE, temperature: 0.6 });
+    expect(body.temperature).toBe(0);
+    expect(judge?.temperature).toBe(0);
+  });
+});

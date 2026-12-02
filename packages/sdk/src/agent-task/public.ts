@@ -94,6 +94,7 @@ export type {
 export type {
   JudgeContext,
   JudgePromptBuilder,
+  JudgeTemperature,
 } from "./checks/judge.ts";
 export { TEST_METHOD_NAMES } from "./checks/t.ts";
 export {

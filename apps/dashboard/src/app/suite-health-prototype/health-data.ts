@@ -156,6 +156,7 @@ function classify(
   counts: { graded: number; passed: number; failed: number; errors: number },
   facets: HealthFacet[],
   failStreak: number,
+  gradedModels: number,
 ): { state: HealthState; reason: string } {
   const spread =
     facets.length >= 2
@@ -174,12 +175,6 @@ function classify(
       reason: `${counts.errors} of ${runs.length} runs errored before a verdict.`,
     };
   }
-  const everywhere = facets.length >= 2 ? "under every model that ran it" : "under the only model that ran it";
-  // The streak itself is model-blind, so "under every model" is only true
-  // when no graded run in the window passed at all, and only models with
-  // enough graded runs to facet are claimed at all.
-  const everywhereTruthful =
-    counts.failed === counts.graded && facets.length >= 1 ? ` ${everywhere}` : "";
   if (counts.failed === 0) {
     if (facets.length >= 2) {
       return {
@@ -187,15 +182,29 @@ function classify(
         reason: `Passed all ${counts.graded} runs under all ${facets.length} models. Nothing it currently guards can fail it.`,
       };
     }
+    const modelNote =
+      gradedModels >= 2
+        ? `fewer than two models have ${MIN_FACET_GRADED}+ graded runs yet`
+        : gradedModels === 1
+          ? "only one model has run it. Run a second model to learn whether it discriminates"
+          : "no model was recorded on them";
     return {
       state: "quiet",
-      reason: `Passed all ${counts.graded} runs, but only one model has run it. Run a second model to learn whether it discriminates.`,
+      reason: `Passed all ${counts.graded} runs, but ${modelNote}.`,
     };
   }
   if (failStreak >= STUCK_STREAK) {
+    const scope =
+      counts.failed !== counts.graded
+        ? ""
+        : facets.length >= 2
+          ? " under every model that ran it"
+          : facets.length === 1 && gradedModels === 1
+            ? " under the only model that ran it"
+            : "";
     return {
       state: "stuck",
-      reason: `Failed the last ${failStreak} runs${everywhereTruthful}. Inspect the task or accept it as known-hard.`,
+      reason: `Failed the last ${failStreak} runs${scope}. Inspect the task or accept it as known-hard.`,
     };
   }
   if (spread !== null && spread >= SPREAD_THRESHOLD) {
@@ -228,7 +237,14 @@ export function classifyTaskHealth(
     else break;
   }
   const facets = facetsOf(runs);
-  const { state, reason } = classify(runs, { graded: graded.length, passed, failed, errors }, facets, failStreak);
+  const gradedModels = new Set(graded.map((r) => r.model).filter(Boolean)).size;
+  const { state, reason } = classify(
+    runs,
+    { graded: graded.length, passed, failed, errors },
+    facets,
+    failStreak,
+    gradedModels,
+  );
   const dated = runs.filter((r) => r.at);
   const windowDays =
     dated.length >= 2
