@@ -192,6 +192,12 @@ class TestArtifactIntents:
             _seed_run(session, "run-2", "p2")
 
             await _intent(session, store, project="p1", run_id="run-1", name="a", size=900)
+            # Each intent is its own request in production, and its route
+            # commits before the next one starts. Without the commit the next
+            # intent's reads autoflush this pending row, and the counter's
+            # second connection then waits out SQLite's full 30 s busy
+            # timeout behind the write lock.
+            session.commit()
             # p1 is nearly full; p2 has its own budget.
             await _intent(session, store, project="p2", run_id="run-2", name="a", size=900)
 
@@ -200,6 +206,8 @@ class TestArtifactIntents:
             _seed_project(session, "p1")
             _seed_run(session, "run-1", "p1")
             await _intent(session, store, project="p1", run_id="run-1", name="a", size=10_000_000)
+            # Separate requests, as above: commit before the second intent.
+            session.commit()
             await _intent(session, store, project="p1", run_id="run-1", name="b", size=10_000_000)
 
     async def test_idempotent_intent_does_not_double_count(

@@ -56,7 +56,13 @@ def _seed_run(session: Session, run_id: str = "run-1", project: str = "p1") -> N
             id=run_id, batch_run_id=f"batch-{run_id}", task_id="t", task_path="p", status="running"
         )
     )
-    session.flush()
+    # Commit, not flush. The storage counter is written through a second
+    # connection (record_project_storage owns its transaction), and behind an
+    # open write transaction on this session that connection waits out
+    # SQLite's full 30 s busy timeout before it fails. Production stages
+    # deliverables with no write transaction open, so a committed seed is the
+    # faithful setup; an uncommitted one cost every test here 30 s of waiting.
+    session.commit()
 
 
 def _compact(value: object) -> bytes:
