@@ -23,7 +23,9 @@ export APO_DOCS_HOST="docs.test-apo.online"
 # Base render: tunnel + public docs, without the umami overlay. The umami host
 # must fall back to the reserved never-resolving TLD so the stack stays valid
 # for deployments that opt out of analytics.
-docker compose \
+# --env-file /dev/null on every render stops Compose from also reading a .env
+# in the checkout (every dev workspace has one) behind the values set here.
+docker compose --env-file /dev/null \
   -f "$REPO_ROOT/docker-compose.yml" \
   -f "$REPO_ROOT/docker-compose.cloudflare-tunnel.yml" \
   -f "$REPO_ROOT/docker-compose.cloudflare-tunnel.override.yml" \
@@ -37,7 +39,7 @@ export APO_UMAMI_DB_PASSWORD="umami-contract-db-password"
 export PUBLIC_UMAMI_URL="https://umami.test-apo.online"
 export PUBLIC_UMAMI_WEBSITE_ID="11111111-2222-3333-4444-555555555555"
 
-docker compose \
+docker compose --env-file /dev/null \
   -f "$REPO_ROOT/docker-compose.yml" \
   -f "$REPO_ROOT/docker-compose.cloudflare-tunnel.yml" \
   -f "$REPO_ROOT/docker-compose.cloudflare-tunnel.override.yml" \
@@ -52,7 +54,7 @@ docker compose \
 env -i PATH="$PATH" HOME="$HOME" \
   AUTH_SECRET="public-docs-contract-secret" \
   APO_PUBLIC_URL="https://test-apo.online" \
-  docker compose \
+  docker compose --env-file /dev/null \
     -f "$REPO_ROOT/docker-compose.yml" \
     -f "$REPO_ROOT/docker-compose.server.yml" \
     config --format json > "$RENDERED_SERVER_CONFIG"
