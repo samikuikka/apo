@@ -139,6 +139,10 @@ async def record_project_storage(session: Session, project_id: str, *, size_byte
     """UPSERT-increment today's project storage row. Never raises
     (non-fatal by design, see module docstring); owns its transaction.
 
+    The caller's ``session`` must hold no open write transaction: this
+    UPSERT runs on its own connection and would otherwise wait out the whole
+    busy timeout behind it, 30 s per call.
+
     The UPSERT commits on its own connection and waits for SQLite's write
     lock behind whatever holds it (a projection batch can, for seconds);
     it runs in a worker thread so callers on the event loop never wait
