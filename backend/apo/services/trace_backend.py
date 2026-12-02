@@ -569,7 +569,7 @@ def _generation_usage(
 
     # Throughput of the system under test (issue #307): harness and judge
     # generations are another model's speed. Errored generations are
-    # excluded — their token count is usually truncated, so the ratio would
+    # excluded: their token count is usually truncated, so the ratio would
     # read as a fabricated slowness.
     tok_s_values = sorted(
         value

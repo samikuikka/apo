@@ -596,7 +596,6 @@ describe("traces show serving host + output throughput (issue #307)", () => {
     restore();
 
     const out = stripAnsi(logs.join("\n"));
-    // 300 tokens over the 10s call, not over the 8s after the first token.
     expect(out).toContain("30.0tok/s");
     expect(out).toContain("@priority");
     expect(out).not.toContain("37.5tok/s");

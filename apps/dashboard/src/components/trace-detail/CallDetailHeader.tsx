@@ -4,6 +4,7 @@ import { useState, useMemo, Fragment } from "react";
 import { Star, ChevronRight, AlertCircle, ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatCostMicro, formatTokenTotal } from "@/lib/format";
+import { formatTokPerS } from "@/lib/serving-types";
 import { Button } from "@/components/ui/button";
 import { CopyIdPopover } from "./CopyIdPopover";
 import { ScoreInputPanel } from "./ScoreInputPanel";
@@ -31,12 +32,6 @@ import {
   type CumulativeMetrics,
 } from "@/lib/cumulative-metrics";
 import type { LoggedCall, TraceDetail } from "./contexts/TraceDataContext";
-
-/** tok/s with one decimal under 100 and integers above: the precision a
- * host comparison can actually read (issue #307). */
-function formatTokPerS(value: number): string {
-  return value < 100 ? value.toFixed(1) : `${Math.round(value)}`;
-}
 
 interface CallDetailHeaderProps {
   call: LoggedCall;
@@ -73,7 +68,7 @@ export function CallDetailHeader({
     call.model && call.model !== "unknown" ? getModelShort(call.model) : null,
     call.latency_ms != null ? `${call.latency_ms.toFixed(0)}ms` : null,
     call.time_to_first_token_ms != null ? `TTFT ${call.time_to_first_token_ms.toFixed(0)}ms` : null,
-    tokPerS != null ? `${formatTokPerS(tokPerS)} tok/s` : null,
+    tokPerS != null ? formatTokPerS(tokPerS) : null,
     wholeTotal > 0
       ? formatTokenTotal(wholeTotal, callCacheTokens(call).cache_read_tokens)
       : null,

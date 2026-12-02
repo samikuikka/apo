@@ -135,7 +135,6 @@ export function ExpandableCheckItem({
     if (targeted) setExpanded(true);
   }
 
-  // A row that mounts as the target can sit anywhere in a long list.
   const rowRef = useRef<HTMLDivElement>(null);
   const [targetedAtMount] = useState(targeted);
   useEffect(() => {

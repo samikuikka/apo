@@ -82,7 +82,9 @@ export default async function TracesPage({
 
   let canWrite = true;
   try {
-    const [listResult, filterOptions, sessionsData, hasTraces] = await Promise.all([
+    // Bookmark/delete/export are member-tier writes: viewers never see them.
+    // Best-effort: a failed fetch keeps the affordances.
+    const [listResult, filterOptions, sessionsData, hasTraces, resolvedCanWrite] = await Promise.all([
       listPromise,
       getTraceFilterOptions(),
       view === "sessions" ? listTraceSessions(
@@ -91,12 +93,11 @@ export default async function TracesPage({
         pageSize,
       ) : Promise.resolve(null),
       projectHasTraces(projectId),
+      getProject(projectId)
+        .then((project) => project.permissions?.can_run_tasks !== false)
+        .catch(() => true),
     ]);
-    // Bookmark/delete/export are member-tier writes: viewers never see
-    // them. Best-effort — a failed fetch keeps the affordances.
-    canWrite = await getProject(projectId)
-      .then((project) => project.permissions?.can_run_tasks !== false)
-      .catch(() => true);
+    canWrite = resolvedCanWrite;
     paginatedData = listResult;
     return (
       <main className="h-full flex flex-col">
