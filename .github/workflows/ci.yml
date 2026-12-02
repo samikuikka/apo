@@ -238,10 +238,15 @@ jobs:
         # a literal lockfile path: the default glob walks the whole tree
         # including node_modules, which cost ~50s per job before the glob
         # hashed every mirrored pyproject.toml under .pnpm.
+        # download-from-astral-mirror: false takes the uv binary from GitHub
+        # Releases instead of Astral's mirror. The mirror download stalled for
+        # nine minutes on a GitHub-hosted runner and made this job the
+        # pipeline's long pole; GitHub Releases is a separate network path.
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
+          download-from-astral-mirror: false
       - name: Sync dependencies
         if: steps.npm_release.outputs.version_only != 'true'
         working-directory: backend
@@ -277,10 +282,15 @@ jobs:
           python-version: "3.13"
       - name: Install uv
         if: steps.npm_release.outputs.version_only != 'true'
+        # download-from-astral-mirror: false takes the uv binary from GitHub
+        # Releases instead of Astral's mirror. The mirror download stalled for
+        # nine minutes on a GitHub-hosted runner and made this job the
+        # pipeline's long pole; GitHub Releases is a separate network path.
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
+          download-from-astral-mirror: false
       - name: Sync dependencies
         if: steps.npm_release.outputs.version_only != 'true'
         working-directory: backend

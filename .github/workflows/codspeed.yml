@@ -67,9 +67,14 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install uv
+        # download-from-astral-mirror: false takes the uv binary from GitHub
+        # Releases instead of Astral's mirror. The mirror download stalled for
+        # nine minutes on a GitHub-hosted runner; GitHub Releases is a
+        # separate network path.
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
           enable-cache: true
+          download-from-astral-mirror: false
       - name: Sync dependencies
         working-directory: backend
         run: uv sync --frozen
