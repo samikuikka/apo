@@ -2,7 +2,7 @@
 #
 # Build stage compiles the Astro site + publishes versioned schemas behind the
 # publication gate. Runtime stage contains only the built static output and a
-# pinned Caddy static-file server — no source, no Node, no package manager,
+# pinned Caddy static-file server: no source, no Node, no package manager,
 # no secrets, no repository mount.
 #
 # Build context is the repo root (see docker-compose.public-docs.yml).
@@ -10,12 +10,16 @@
 FROM node:22-slim AS builder
 
 WORKDIR /app
+RUN npm install -g pnpm@12.16.1
+
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/docs/package.json ./apps/docs/package.json
-COPY apps/dashboard/package.json ./apps/dashboard/package.json
-COPY packages/sdk/package.json ./packages/sdk/package.json
-COPY packages/cli/package.json ./packages/cli/package.json
-RUN npm install -g pnpm@12.16.1 && pnpm install --frozen-lockfile
+# --filter docs... installs only the docs dependencies; the dashboard and
+# package manifests are not inputs of this image, so their releases no longer
+# reinstall it. The cache mount keeps the package store across builds, so a
+# manifest change copies packages from the local store instead of downloading.
+RUN --mount=type=cache,target=/pnpm/store,sharing=locked \
+    pnpm install --frozen-lockfile --filter docs... --store-dir=/pnpm/store
 
 COPY apps/docs/ ./apps/docs/
 COPY contracts/ ./contracts/
