@@ -18,6 +18,7 @@ const VALUE_FLAGS = [
   "base-url",
   "summary-model",
   "embedding-model",
+  "window-days",
 ] as const;
 
 export async function run(argv: string[]): Promise<number> {
@@ -48,6 +49,12 @@ export async function run(argv: string[]): Promise<number> {
   const baseUrl = getFlagValue(flags, "base-url");
   const summaryModel = getFlagValue(flags, "summary-model");
   const embeddingModel = getFlagValue(flags, "embedding-model");
+  const windowDays = getFlagValue(flags, "window-days");
+  const windowValue = windowDays === undefined ? undefined : Number(windowDays.trim());
+  if (windowValue !== undefined && (!Number.isInteger(windowValue) || windowValue < 0)) {
+    console.error("--window-days must be a whole number of days (0 keeps every run)");
+    return 2;
+  }
 
   if (modelKeyFlag !== undefined && (fromEnv || keyEnvFlag !== undefined)) {
     console.error("Cannot combine --model-key with --from-env or --key-env");
@@ -89,6 +96,9 @@ export async function run(argv: string[]): Promise<number> {
   if (embeddingModel !== undefined) {
     body.embedding_model =
       embeddingModel.trim().toLowerCase() === "none" ? "" : embeddingModel.trim();
+  }
+  if (windowValue !== undefined) {
+    body.window_days = windowValue;
   }
 
   const path = failureGroupingPath(projectId, "/settings");

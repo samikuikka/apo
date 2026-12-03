@@ -2247,6 +2247,8 @@ class FailureGroupingSettingsDB(SQLModel, table=True):
     api_key: str | None = Field(default=None)
     summary_model: str = Field(default="deepseek/deepseek-v4.1-flash")
     embedding_model: str = Field(default="openai/text-embedding-3-small")
+    # Runs older than this many days leave the map and the grouping; None keeps every run.
+    window_days: int | None = Field(default=30)
     updated_by_user_id: str | None = Field(default=None)
     updated_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),
@@ -2261,7 +2263,8 @@ class FailureGroupingStateDB(SQLModel, table=True):
     summaries, outlier run ids, and the models/threshold used.
     ``summaries_json`` is the spend guard: a behavior-input hash to
     {summary, embedding} cache so unchanged runs are not re-billed on later
-    refreshes.
+    refreshes. ``resolutions_json`` lists resolved groups with their run ids;
+    it survives refreshes, so a resolved run stays out of every later result.
     """
 
     __tablename__: ClassVar[str] = "failure_grouping_state"
@@ -2272,3 +2275,4 @@ class FailureGroupingStateDB(SQLModel, table=True):
     refreshed_at: datetime | None = Field(default=None, sa_column=Column(UTCDateTime))
     groups_json: dict[str, JsonValue] = Field(default_factory=dict, sa_column=Column(JSON))
     summaries_json: dict[str, JsonValue] = Field(default_factory=dict, sa_column=Column(JSON))
+    resolutions_json: list[JsonValue] = Field(default_factory=list, sa_column=Column(JSON))

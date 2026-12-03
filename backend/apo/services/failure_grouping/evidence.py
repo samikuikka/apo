@@ -16,6 +16,7 @@ from apo.models.db import (
     OtlpSpanDB,
 )
 
+from .visibility import window_cutoff
 from .types import (
     MAX_REPLY_CHARS,
     MAX_TOOLS_IN_INPUT,
@@ -64,6 +65,10 @@ def gather_evidence(
         cutoff = as_utc(scope.since)
     elif not scope.is_explicit_backfill and settings.enabled_at is not None:
         cutoff = as_utc(settings.enabled_at)
+    # The window bounds every scope, backfills included: older runs are not shown.
+    window = window_cutoff(settings)
+    if window is not None and (cutoff is None or window > cutoff):
+        cutoff = window
 
     if cutoff is not None:
         stmt = stmt.where(

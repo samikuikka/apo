@@ -7,6 +7,9 @@ import { Button } from "@/components/ui/button";
 import {
   getFailureGroupingState,
   refreshFailureGrouping,
+  reopenFailureGroup,
+  resolveFailureGroup,
+  type FailureGroupResolution,
   type FailureGroupingResult,
   type FailureGroupingSettings,
   type FailureGroupingState,
@@ -46,6 +49,8 @@ export default function FailureGroupsExperience({
   const [selection, setSelection] = useState<Selection>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("failed");
   const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [acting, setActing] = useState(false);
 
   const active = Boolean(settings?.enabled && settings.has_key);
   const result = state?.result ?? null;
@@ -85,6 +90,27 @@ export default function FailureGroupsExperience({
     }
   }
 
+  async function act(run: () => Promise<FailureGroupingState>, fallback: string) {
+    setActionError(null);
+    setActing(true);
+    try {
+      setState(await run());
+      setSelection(null);
+    } catch (exc) {
+      setActionError(exc instanceof Error ? exc.message : fallback);
+    } finally {
+      setActing(false);
+    }
+  }
+
+  function resolveGroup(name: string) {
+    return act(() => resolveFailureGroup(projectId, name), "Could not resolve the group.");
+  }
+
+  function reopenGroup(resolutionId: string) {
+    return act(() => reopenFailureGroup(projectId, resolutionId), "Could not reopen the group.");
+  }
+
   async function refresh() {
     setRefreshError(null);
     try {
@@ -116,6 +142,7 @@ export default function FailureGroupsExperience({
 
   const errorBanner =
     refreshError
+    ?? actionError
     ?? (state?.status === "error" && state.error ? `Last refresh failed: ${state.error}` : null);
 
   return (
@@ -139,9 +166,17 @@ export default function FailureGroupsExperience({
         selection={effectiveSelection}
         statusFilter={statusFilter}
         projectId={projectId}
+        windowDays={settings?.window_days ?? null}
+        acting={acting}
         onToggle={toggle}
         onStatusFilterChange={changeStatusFilter}
         onClear={() => setSelection(null)}
+        onResolve={resolveGroup}
+      />
+      <ResolvedGroups
+        resolutions={state?.resolutions ?? []}
+        acting={acting}
+        onReopen={reopenGroup}
       />
     </main>
   );
@@ -191,9 +226,12 @@ function ActiveGroupsBody({
   selection,
   statusFilter,
   projectId,
+  windowDays,
+  acting,
   onToggle,
   onStatusFilterChange,
   onClear,
+  onResolve,
 }: {
   result: FailureGroupingResult | null;
   state: FailureGroupingState | null;
@@ -201,9 +239,12 @@ function ActiveGroupsBody({
   selection: Selection;
   statusFilter: StatusFilter;
   projectId: string;
+  windowDays: number | null;
+  acting: boolean;
   onToggle: (next: Picked) => void;
   onStatusFilterChange: (next: StatusFilter) => void;
   onClear: () => void;
+  onResolve: (groupName: string) => void;
 }) {
   const hasGroups = Boolean(result && result.groups.length > 0);
   const hasOutliers = Boolean(result && result.outliers.length > 0);
@@ -223,6 +264,7 @@ function ActiveGroupsBody({
         <p className="mt-4 text-xs text-muted-foreground">
           {shown} {runLabel}{shown === 1 ? "run" : "runs"} · {visibleModes}{" "}
           {visibleModes === 1 ? "mode" : "modes"} · {visible.outliers.length} unmatched
+          {windowDays ? ` · last ${windowDays} days` : ""}
           {state?.refreshed_at ? ` · refreshed ${formatTaskRunRelativeTime(state.refreshed_at)}` : ""}
         </p>
         {hasGroups && shown === 0 ? (
@@ -241,8 +283,10 @@ function ActiveGroupsBody({
           selection={hasGroups ? selection : { kind: "unmatched" }}
           hasGroups={hasGroups}
           statusFilter={statusFilter}
+          acting={acting}
           onStatusFilterChange={onStatusFilterChange}
           onClear={onClear}
+          onResolve={onResolve}
         />
         <RunsTable
           key={tableKey}
@@ -314,22 +358,22 @@ function SelectionBar({
   selection,
   hasGroups,
   statusFilter,
+  acting,
   onStatusFilterChange,
   onClear,
+  onResolve,
 }: {
   result: FailureGroupingResult;
   selection: Selection;
   hasGroups: boolean;
   statusFilter: StatusFilter;
+  acting: boolean;
   onStatusFilterChange: (next: StatusFilter) => void;
   onClear: () => void;
+  onResolve: (groupName: string) => void;
 }) {
-  const selectedName =
-    selection?.kind === "group"
-      ? result.groups[selection.groupIndex]?.name
-      : selection?.kind === "unmatched"
-        ? "Unmatched runs"
-        : null;
+  const selectedGroup = selection?.kind === "group" ? result.groups[selection.groupIndex] : undefined;
+  const selectedName = selectedGroup?.name ?? (selection?.kind === "unmatched" ? "Unmatched runs" : null);
   return (
     <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       {hasGroups && selectedName ? (
@@ -350,6 +394,24 @@ function SelectionBar({
             </button>
           </span>
           <span>filtered</span>
+          {selectedGroup ? (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                disabled={acting}
+                onClick={() => onResolve(selectedGroup.name)}
+              >
+                Resolve
+              </Button>
+              {selectedGroup.resolved_at ? (
+                <span>
+                  failed again since resolved {formatTaskRunRelativeTime(selectedGroup.resolved_at)}
+                </span>
+              ) : null}
+            </>
+          ) : null}
         </>
       ) : hasGroups ? (
         <span>Pick a group on the map to narrow the runs below.</span>
@@ -375,5 +437,46 @@ function SelectionBar({
         </div>
       </div>
     </div>
+  );
+}
+
+function ResolvedGroups({
+  resolutions,
+  acting,
+  onReopen,
+}: {
+  resolutions: FailureGroupResolution[];
+  acting: boolean;
+  onReopen: (resolutionId: string) => void;
+}) {
+  if (resolutions.length === 0) return null;
+  return (
+    <details className="mt-6 border border-border text-xs">
+      <summary className="cursor-pointer px-3 py-2 text-muted-foreground">
+        Resolved groups ({resolutions.length})
+      </summary>
+      <ul className="divide-y divide-border border-t border-border">
+        {resolutions.map((resolution) => (
+          <li key={resolution.id} className="flex items-center gap-3 px-3 py-2">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-foreground">{resolution.name}</p>
+              <p className="truncate text-muted-foreground">
+                {resolution.run_count} {resolution.run_count === 1 ? "run" : "runs"} · resolved{" "}
+                {formatTaskRunRelativeTime(resolution.resolved_at)}
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              disabled={acting}
+              onClick={() => onReopen(resolution.id)}
+            >
+              Reopen
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }

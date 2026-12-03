@@ -13,6 +13,8 @@ vi.mock("@/lib/failure-grouping-api", async (importOriginal) => {
     ...actual,
     getFailureGroupingState: vi.fn(),
     refreshFailureGrouping: vi.fn(),
+    resolveFailureGroup: vi.fn(),
+    reopenFailureGroup: vi.fn(),
     updateFailureGroupingSettings: vi.fn(),
   };
 });
@@ -44,6 +46,7 @@ const ENABLED_SETTINGS: FailureGroupingSettings = {
   base_url: "https://openrouter.ai/api/v1",
   summary_model: "deepseek/deepseek-v4.1-flash",
   embedding_model: "openai/text-embedding-3-small",
+  window_days: 30,
   has_key: true,
 };
 
@@ -217,6 +220,70 @@ describe("FailureGroupsExperience", () => {
     fireEvent.click(screen.getByRole("button", { name: "All" }));
     expect(screen.getByRole("button", { name: "Skipped the guide, 3 runs" })).toBeTruthy();
     expect(screen.getByText(/7 runs · 2 modes · 2 unmatched/)).toBeTruthy();
+  });
+
+  it("resolves the picked group and reopens it from the resolved list", async () => {
+    const resolution = {
+      id: "res_1",
+      name: "Repeated mode",
+      description: "First cluster",
+      run_count: 1,
+      resolved_at: "2026-12-02T12:30:00Z",
+      resolved_by: "u1",
+    };
+    const afterResolve: FailureGroupingState = {
+      ...STATE_WITH_GROUPS_AND_OUTLIERS,
+      result: {
+        ...STATE_WITH_GROUPS_AND_OUTLIERS.result!,
+        groups: [STATE_WITH_GROUPS_AND_OUTLIERS.result!.groups[1]],
+      },
+      resolutions: [resolution],
+    };
+    vi.mocked(api.resolveFailureGroup).mockResolvedValueOnce(afterResolve);
+    vi.mocked(api.reopenFailureGroup).mockResolvedValueOnce(STATE_WITH_GROUPS_AND_OUTLIERS);
+    const { container } = render(
+      <FailureGroupsExperience
+        projectId="p1"
+        initialSettings={ENABLED_SETTINGS}
+        initialState={STATE_WITH_GROUPS_AND_OUTLIERS}
+      />,
+    );
+    expect(screen.getByText(/· last 30 days/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Resolve" })).toBeNull();
+
+    fireEvent.click(container.querySelector('button[aria-label^="Repeated mode"]')!);
+    fireEvent.click(screen.getByRole("button", { name: "Resolve" }));
+    await waitFor(() => {
+      expect(screen.getByText("Resolved groups (1)")).toBeTruthy();
+    });
+    expect(api.resolveFailureGroup).toHaveBeenCalledWith("p1", "Repeated mode");
+    expect(screen.queryByRole("button", { name: "Clear group filter" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reopen" }));
+    await waitFor(() => {
+      expect(screen.queryByText(/Resolved groups/)).toBeNull();
+    });
+    expect(api.reopenFailureGroup).toHaveBeenCalledWith("p1", "res_1");
+  });
+
+  it("says when a resolved group failed again", () => {
+    const again: FailureGroupingState = {
+      ...STATE_WITH_GROUPS_AND_OUTLIERS,
+      result: {
+        ...STATE_WITH_GROUPS_AND_OUTLIERS.result!,
+        groups: [
+          {
+            ...STATE_WITH_GROUPS_AND_OUTLIERS.result!.groups[0],
+            resolved_at: "2026-12-01T12:00:00Z",
+          },
+        ],
+      },
+    };
+    const { container } = render(
+      <FailureGroupsExperience projectId="p1" initialSettings={ENABLED_SETTINGS} initialState={again} />,
+    );
+    fireEvent.click(container.querySelector('button[aria-label^="Repeated mode"]')!);
+    expect(screen.getByText(/failed again since resolved/)).toBeTruthy();
   });
 
   it("shows unmatched runs even when zero groups have formed yet", () => {

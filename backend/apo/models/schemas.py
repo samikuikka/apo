@@ -2111,6 +2111,7 @@ class FailureGroupingSettings(SQLModel):
     base_url: str
     summary_model: str
     embedding_model: str
+    window_days: int | None = None  # None: every run is kept
     has_key: bool
 
 
@@ -2122,6 +2123,7 @@ class UpdateFailureGroupingSettingsRequest(SQLModel):
     api_key: str | None = None
     summary_model: str | None = None
     embedding_model: str | None = None
+    window_days: int | None = Field(default=None, ge=0, le=3650)  # 0 keeps every run
 
 
 class RefreshFailureGroupingRequest(SQLModel):
@@ -2168,6 +2170,7 @@ class FailureGroupingGroup(SQLModel):
     description: str
     size: int
     runs: list[FailureGroupingRunSummary]
+    resolved_at: str | None = None  # set when it failed again after being resolved
 
 
 class FailureGroupingGroups(SQLModel):
@@ -2179,9 +2182,25 @@ class FailureGroupingGroups(SQLModel):
     outlier_runs: list[FailureGroupingRunSummary] = Field(default_factory=list)
 
 
+class FailureGroupingResolution(SQLModel):
+    id: str
+    name: str
+    description: str
+    run_count: int
+    resolved_at: str
+    resolved_by: str | None = None
+
+
+class ResolveFailureGroupRequest(SQLModel):
+    model_config = {"extra": "forbid"}
+
+    group_name: str = Field(min_length=1)
+
+
 class FailureGroupingState(SQLModel):
     project: str
     status: str  # idle | running | ready | error
     error: str | None = None
     refreshed_at: str | None = None
     result: FailureGroupingGroups | None = None
+    resolutions: list[FailureGroupingResolution] = Field(default_factory=list)

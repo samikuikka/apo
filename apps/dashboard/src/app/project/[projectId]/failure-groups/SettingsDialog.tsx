@@ -41,6 +41,7 @@ export default function SettingsDialog({
   const [apiKey, setApiKey] = useState("");
   const [summaryModel, setSummaryModel] = useState(settings?.summary_model ?? "");
   const [embeddingModel, setEmbeddingModel] = useState(settings?.embedding_model ?? "");
+  const [windowDays, setWindowDays] = useState(windowText(settings));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,6 +54,7 @@ export default function SettingsDialog({
       setApiKey("");
       setSummaryModel(settings?.summary_model ?? "");
       setEmbeddingModel(settings?.embedding_model ?? "");
+      setWindowDays(windowText(settings));
       setError(null);
     }
     setOpen(nextOpen);
@@ -67,6 +69,12 @@ export default function SettingsDialog({
     const trimmedKey = apiKey.trim();
     const trimmedSummary = summaryModel.trim();
     const trimmedEmbedding = embeddingModel.trim();
+    const trimmedWindow = windowDays.trim();
+    const window = trimmedWindow === "" ? 0 : Number(trimmedWindow);
+    if (!Number.isInteger(window) || window < 0) {
+      setError("Window must be a whole number of days, or empty to keep every run.");
+      return;
+    }
 
     setSaving(true);
     setError(null);
@@ -80,6 +88,7 @@ export default function SettingsDialog({
         ...(trimmedEmbedding !== (settings?.embedding_model ?? "")
           ? { embedding_model: trimmedEmbedding }
           : {}),
+        ...(window !== (settings?.window_days ?? 0) ? { window_days: window } : {}),
       });
       onSaved(next);
       setOpen(false);
@@ -160,6 +169,20 @@ export default function SettingsDialog({
               summary model then groups the runs itself.
             </p>
           </div>
+          <div className="grid gap-1">
+            <Label htmlFor="fg-window" className="text-xs">Window (days)</Label>
+            <Input
+              id="fg-window"
+              inputMode="numeric"
+              value={windowDays}
+              onChange={(event) => setWindowDays(event.target.value)}
+              placeholder="every run"
+              className="h-8 font-mono text-xs"
+            />
+            <p className="text-xs text-muted-foreground">
+              Runs older than this leave the map and are not grouped. Empty keeps every run.
+            </p>
+          </div>
           {error ? <p className="text-xs text-destructive">{error}</p> : null}
           <Button variant="default" type="button" onClick={save} disabled={saving}>
             {saving ? "Saving…" : "Save Connection"}
@@ -168,4 +191,8 @@ export default function SettingsDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+function windowText(settings: FailureGroupingSettings | null): string {
+  return settings?.window_days ? String(settings.window_days) : "";
 }

@@ -6,6 +6,8 @@ import { main } from "../src/main.ts";
 import { run as runConfig } from "../src/commands/failure-groups-config.ts";
 import { run as runRefresh } from "../src/commands/failure-groups-refresh.ts";
 import { run as runShow } from "../src/commands/failure-groups-show.ts";
+import { run as runResolve } from "../src/commands/failure-groups-resolve.ts";
+import { run as runReopen } from "../src/commands/failure-groups-reopen.ts";
 import { parseSinceFlag, readEnvValue } from "../src/lib/failure-groups.ts";
 import { stripAnsi } from "../src/lib/format.ts";
 
@@ -146,6 +148,22 @@ describe("failure-groups config", () => {
       expect(JSON.parse(String(init.body))).toEqual({ embedding_model: "" });
       const out = stripAnsi(cap.logs.join("\n"));
       expect(out).toContain("Embedding model: none (the summary model groups runs)");
+    } finally {
+      cap.restore();
+    }
+  });
+
+  it("sends --window-days and rejects a non-number", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(mockResponse({ ...SETTINGS_PAYLOAD, window_days: 14 }));
+    const cap = captureConsole();
+    try {
+      expect(await runConfig([...BASE, "--window-days", "14"])).toBe(0);
+      const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+      expect(JSON.parse(String(init.body))).toEqual({ window_days: 14 });
+      expect(stripAnsi(cap.logs.join("\n"))).toContain("Window:          last 14 days");
+      expect(await runConfig([...BASE, "--window-days", "two weeks"])).toBe(2);
     } finally {
       cap.restore();
     }
@@ -412,6 +430,54 @@ describe("failure-groups show", () => {
       const code = await runShow(BASE);
       expect(code).toBe(1);
       expect(cap.errors.join("\n")).toContain("bad key");
+    } finally {
+      cap.restore();
+    }
+  });
+});
+
+describe("failure-groups resolve and reopen", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const RESOLVED_STATE = {
+    ...READY_STATE,
+    resolutions: [
+      { id: "res_abc", name: "Seat occupied", run_count: 26, resolved_at: "2026-12-03T10:00:00Z" },
+    ],
+  };
+
+  it("resolves a group by its name and lists the resolution", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(mockResponse(RESOLVED_STATE));
+    const cap = captureConsole();
+    try {
+      expect(await runResolve([...BASE, "Seat", "occupied"])).toBe(0);
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining("/v1/projects/proj-a/failure-grouping/resolutions"),
+        expect.objectContaining({ method: "POST" }),
+      );
+      const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+      expect(JSON.parse(String(init.body))).toEqual({ group_name: "Seat occupied" });
+      const out = stripAnsi(cap.logs.join("\n"));
+      expect(out).toContain('Resolved "Seat occupied".');
+      expect(out).toContain("res_abc");
+      expect(await runResolve(BASE)).toBe(2);
+    } finally {
+      cap.restore();
+    }
+  });
+
+  it("reopens a resolution by id", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(mockResponse(READY_STATE));
+    const cap = captureConsole();
+    try {
+      expect(await runReopen([...BASE, "res_abc"])).toBe(0);
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining("/v1/projects/proj-a/failure-grouping/resolutions/res_abc"),
+        expect.objectContaining({ method: "DELETE" }),
+      );
+      expect(await runReopen(BASE)).toBe(2);
     } finally {
       cap.restore();
     }

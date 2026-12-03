@@ -143,7 +143,7 @@ class RefreshScope:
             return max(1, min(self.last, clamped))
         return clamped
 
-    def describe(self, enabled_at: datetime | None) -> str:
+    def describe(self, enabled_at: datetime | None, window_days: int | None = None) -> str:
         parts: list[str] = []
         if self.batch_id is not None:
             parts.append(f"batch {self.batch_id}")
@@ -158,6 +158,8 @@ class RefreshScope:
                 parts.append(f"since enabled_at ({as_utc(enabled_at).isoformat()})")
             else:
                 parts.append("recent failed runs")
+        if window_days:
+            parts.append(f"within the last {window_days} days")
         return ", ".join(parts) + f" (limit {self.effective_limit()})"
 
 

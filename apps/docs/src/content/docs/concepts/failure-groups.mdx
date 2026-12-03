@@ -100,6 +100,15 @@ Preview any scope first. `--dry-run` counts the runs and spends nothing:
 
 Scopes are a CLI (or API) feature. The dashboard's **Refresh Groups** button always uses the since-enabled scope.
 
+## Keeping the map current
+
+Left alone, a project's failures pile up: last month's outage and a bug fixed weeks ago would keep their tiles forever. Two things keep the map about what is failing now.
+
+- **A window.** Each project keeps runs from the last 30 days by default. An older run leaves the map, the counts and the stored groups, and no refresh or backfill reaches it. Change the window in **Settings** or with `apo failure-groups config --window-days <n>`; `0` keeps every run.
+- **Resolving a group.** When a mode is fixed, or was never the agent's fault, pick its tile and press **Resolve**. Its runs leave the map at once and stay out across refreshes. If the same failure comes back, the group returns with only the new runs and says it failed again since it was resolved. **Resolved groups** under the run list lists what you resolved, with **Reopen** to undo it.
+
+Resolving is bookkeeping, not a model call: it costs nothing, and it never changes a run's result.
+
 ## The dashboard page
 
 Open a project's **Failure Groups** in the left menu.
@@ -110,7 +119,9 @@ Open a project's **Failure Groups** in the left menu.
 | **Unmatched** | A tile of its own for the runs no existing mode explains. A new failure mode starts here. Click it to filter the run list to unmatched runs. |
 | **Status filter** | **Failed**, **Errored**, or **All**, for the map, its counts and the list. The page starts on Failed: a failed run reached its tests and failed some, while an errored run usually broke before them (setup, a lease, the environment), so its group says little about the agent. |
 | **Run list** | The runs in the selected mode, each with its one sentence summary and a link into the run. |
-| **Settings** | The on/off toggle, the key, the base URL, and the two models. |
+| **Resolve** | Shown next to a picked mode. Takes the mode's runs off the map until it fails again. |
+| **Resolved groups** | The modes you resolved, with their run counts, and **Reopen** to bring one back. |
+| **Settings** | The on/off toggle, the key, the base URL, the two models, and the window in days. |
 | **Refresh Groups** | Re-clusters the runs since grouping was enabled. |
 
 ## What failure groups are not
@@ -121,7 +132,7 @@ Open a project's **Failure Groups** in the left menu.
 
 ## Permissions
 
-Any project viewer can read groups. Turning grouping on, storing the key, and refreshing need a project member.
+Any project viewer can read groups. Turning grouping on, storing the key, refreshing, and resolving or reopening a group need a project member.
 
 ## Next
 
