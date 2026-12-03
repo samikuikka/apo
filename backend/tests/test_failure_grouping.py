@@ -1062,3 +1062,101 @@ class TestResolveAndWindow:
         stored = state.groups_json
         assert _as_list(stored["groups"]) == []
         assert _as_list(stored["outliers"]) == ["r-new"]
+
+
+class TestResolveEdgeCases:
+    def _state(self, session: Session, groups: list[dict[str, object]]) -> None:
+        state = FailureGroupingStateDB(
+            project="p1",
+            status="ready",
+            groups_json={"groups": list[object](groups), "outliers": [], "outlier_runs": []},
+        )
+        session.add(state)
+        session.commit()
+
+    def _run(self, run_id: str, hours_ago: float) -> dict[str, object]:
+        at = (datetime.now(timezone.utc) - timedelta(hours=hours_ago)).isoformat()
+        return {"run_id": run_id, "task_id": "t", "summary": "s", "status": "failed", "completed_at": at}
+
+    def test_resolve_picks_the_shown_group_when_names_repeat(
+        self, make_authed_client: MakeAuthedClient, session: Session
+    ) -> None:
+        _seed(session)
+        self._state(
+            session,
+            [
+                {"name": "X", "description": "first", "runs": [self._run("a", 3)]},
+                {"name": "X", "description": "second", "runs": [self._run("c", 2)]},
+            ],
+        )
+        authed = make_authed_client("u1", session)
+        body = _json_dict(authed.post(RESOLUTIONS, json={"group_name": "X", "run_ids": ["c"]}))
+        groups = [_as_dict(group) for group in _as_list(_as_dict(body["result"])["groups"])]
+        assert [[_as_dict(run)["run_id"] for run in _as_list(g["runs"])] for g in groups] == [["a"]]
+        # Its run is older than the resolution, so it did not fail again.
+        assert groups[0].get("resolved_at") is None
+
+    def test_failed_again_is_measured_against_the_resolution_before_the_run(
+        self, make_authed_client: MakeAuthedClient, session: Session
+    ) -> None:
+        _seed(session)
+        self._state(session, [{"name": "X", "description": "d", "runs": [self._run("a", 5)]}])
+        authed = make_authed_client("u1", session)
+        first = _json_dict(authed.post(RESOLUTIONS, json={"group_name": "X"}))
+        first_id = _as_dict(_as_list(first["resolutions"])[0])["id"]
+        state = session.get(FailureGroupingStateDB, "p1")
+        assert state is not None
+        session.refresh(state)
+        later = self._run("c", -0.01)
+        state.groups_json = {
+            "groups": [{"name": "X", "description": "d", "runs": [self._run("a", 5), later]}],
+            "outliers": [],
+            "outlier_runs": [],
+        }
+        session.add(state)
+        session.commit()
+        assert authed.post(RESOLUTIONS, json={"group_name": "X"}).status_code == 200
+        # Reopening the first resolution brings back "a", which is older than both.
+        reopened = _json_dict(authed.delete(f"{RESOLUTIONS}/{first_id}"))
+        group = _as_dict(_as_list(_as_dict(reopened["result"])["groups"])[0])
+        assert [_as_dict(run)["run_id"] for run in _as_list(group["runs"])] == ["a"]
+        assert group.get("resolved_at") is None
+
+    def test_resolutions_older_than_the_window_are_dropped(
+        self, make_authed_client: MakeAuthedClient, session: Session
+    ) -> None:
+        _seed(session)
+        self._state(session, [{"name": "X", "description": "d", "runs": [self._run("a", 1)]}])
+        state = session.get(FailureGroupingStateDB, "p1")
+        assert state is not None
+        old = (datetime.now(timezone.utc) - timedelta(days=40)).isoformat()
+        state.resolutions_json = [
+            {"id": "res_old", "name": "Old", "description": "", "run_ids": ["z"], "resolved_at": old}
+        ]
+        session.add(state)
+        session.commit()
+        authed = make_authed_client("u1", session)
+        assert _json_dict(authed.get(STATE))["resolutions"] == []
+        assert authed.delete(f"{RESOLUTIONS}/res_old").status_code == 404
+
+
+def test_window_bounds_an_explicit_backfill_and_ingest(
+    monkeypatch: MonkeyPatchLike, make_authed_client: MakeAuthedClient, session: Session
+) -> None:
+    _seed(session)
+    _seed_runs(session, completed_at=NOW - timedelta(days=10))
+    stub = ChatOnlyStub()
+    monkeypatch.setattr(fg, "_chat", stub.chat)
+    monkeypatch.setattr(fg, "_embed", stub.embed)
+    authed = make_authed_client("u1", session)
+    _enable_chat_only(authed)
+    assert authed.put(SETTINGS, json={"window_days": 7}).status_code == 200
+    preview = _json_dict(authed.post(PREVIEW, json={"since": (NOW - timedelta(days=20)).isoformat()}))
+    assert preview["matched_runs"] == 0
+    settings = session.get(FailureGroupingSettingsDB, "p1")
+    assert settings is not None
+    settings.enabled_at = NOW - timedelta(days=30)
+    session.add(settings)
+    session.commit()
+    assert fg.ingest_failed_run(session, "p1", "r-a1", chat=stub.chat, embed=stub.embed) is None
+    assert stub.summary_calls == 0

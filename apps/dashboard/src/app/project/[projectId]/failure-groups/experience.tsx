@@ -9,6 +9,7 @@ import {
   refreshFailureGrouping,
   reopenFailureGroup,
   resolveFailureGroup,
+  type FailureGroup,
   type FailureGroupResolution,
   type FailureGroupingResult,
   type FailureGroupingSettings,
@@ -103,8 +104,19 @@ export default function FailureGroupsExperience({
     }
   }
 
-  function resolveGroup(name: string) {
-    return act(() => resolveFailureGroup(projectId, name), "Could not resolve the group.");
+  function resolveGroup(group: FailureGroup) {
+    return act(() => resolveFailureGroup(projectId, group), "Could not resolve the group.");
+  }
+
+  function saveSettings(next: FailureGroupingSettings) {
+    const windowChanged = next.window_days !== settings?.window_days;
+    setSettings(next);
+    // The window decides which runs the state holds, so a new one needs a new read.
+    if (windowChanged) {
+      getFailureGroupingState(projectId)
+        .then(setState)
+        .catch(() => undefined);
+    }
   }
 
   function reopenGroup(resolutionId: string) {
@@ -125,7 +137,7 @@ export default function FailureGroupsExperience({
       <main className="mx-auto min-h-svh max-w-7xl px-6 py-6">
         <Header
           settings={settings}
-          onSettingsChange={setSettings}
+          onSettingsChange={saveSettings}
           projectId={projectId}
           onRefresh={refresh}
           refreshing={state?.status === "running"}
@@ -134,7 +146,7 @@ export default function FailureGroupsExperience({
         <OffStateCard
           settings={settings}
           projectId={projectId}
-          onSaved={setSettings}
+          onSaved={saveSettings}
         />
       </main>
     );
@@ -149,7 +161,7 @@ export default function FailureGroupsExperience({
     <main className="mx-auto min-h-svh max-w-7xl px-6 py-6">
       <Header
         settings={settings}
-        onSettingsChange={setSettings}
+        onSettingsChange={saveSettings}
         projectId={projectId}
         onRefresh={refresh}
         refreshing={state?.status === "running"}
@@ -244,7 +256,7 @@ function ActiveGroupsBody({
   onToggle: (next: Picked) => void;
   onStatusFilterChange: (next: StatusFilter) => void;
   onClear: () => void;
-  onResolve: (groupName: string) => void;
+  onResolve: (group: FailureGroup) => void;
 }) {
   const hasGroups = Boolean(result && result.groups.length > 0);
   const hasOutliers = Boolean(result && result.outliers.length > 0);
@@ -370,7 +382,7 @@ function SelectionBar({
   acting: boolean;
   onStatusFilterChange: (next: StatusFilter) => void;
   onClear: () => void;
-  onResolve: (groupName: string) => void;
+  onResolve: (group: FailureGroup) => void;
 }) {
   const selectedGroup = selection?.kind === "group" ? result.groups[selection.groupIndex] : undefined;
   const selectedName = selectedGroup?.name ?? (selection?.kind === "unmatched" ? "Unmatched runs" : null);
@@ -401,7 +413,7 @@ function SelectionBar({
                 size="sm"
                 type="button"
                 disabled={acting}
-                onClick={() => onResolve(selectedGroup.name)}
+                onClick={() => onResolve(selectedGroup)}
               >
                 Resolve
               </Button>

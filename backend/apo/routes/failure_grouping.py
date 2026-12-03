@@ -39,8 +39,8 @@ from apo.services.failure_grouping import (
 )
 from apo.services.failure_grouping.types import as_dict, as_list
 from apo.services.failure_grouping.visibility import (
+    current_resolutions,
     reopen_group,
-    resolutions,
     resolve_group,
     visible_result,
     window_cutoff,
@@ -173,16 +173,19 @@ async def resolve_failure_group(
     """Resolve a group: its current runs leave the map; zero model calls."""
     actor = authorize_project_request(request, session, project_id, minimum_role="member")
     # No project lock: a refresh writes only the result columns, never the resolutions.
+    settings = get_settings(session, project_id)
     try:
         state = resolve_group(
             session,
-            get_state(session, project_id),
+            project_id,
             body.group_name,
+            body.run_ids,
             actor.user_id if actor else None,
+            window_cutoff(settings),
         )
     except FailureGroupingError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
-    return _state_payload(state, get_settings(session, project_id))
+    return _state_payload(state, settings)
 
 
 @router.delete(
@@ -197,11 +200,12 @@ async def reopen_failure_group(
 ) -> FailureGroupingState:
     """Undo a resolution: its runs return to the map."""
     _ = authorize_project_request(request, session, project_id, minimum_role="member")
+    settings = get_settings(session, project_id)
     try:
-        state = reopen_group(session, get_state(session, project_id), resolution_id)
+        state = reopen_group(session, project_id, resolution_id, window_cutoff(settings))
     except FailureGroupingError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
-    return _state_payload(state, get_settings(session, project_id))
+    return _state_payload(state, settings)
 
 
 def _run_refresh(project_id: str, scope: RefreshScope | None = None) -> None:
@@ -258,7 +262,7 @@ def _scope_from_request(body: RefreshFailureGroupingRequest | None) -> RefreshSc
 def _state_payload(
     state: FailureGroupingStateDB, settings: FailureGroupingSettingsDB
 ) -> FailureGroupingState:
-    resolved = resolutions(state)
+    resolved = current_resolutions(state, window_cutoff(settings))
     return FailureGroupingState(
         project=state.project,
         status=state.status,

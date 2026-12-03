@@ -256,7 +256,10 @@ describe("FailureGroupsExperience", () => {
     await waitFor(() => {
       expect(screen.getByText("Resolved groups (1)")).toBeTruthy();
     });
-    expect(api.resolveFailureGroup).toHaveBeenCalledWith("p1", "Repeated mode");
+    expect(api.resolveFailureGroup).toHaveBeenCalledWith(
+      "p1",
+      STATE_WITH_GROUPS_AND_OUTLIERS.result!.groups[0],
+    );
     expect(screen.queryByRole("button", { name: "Clear group filter" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Reopen" }));
@@ -264,6 +267,37 @@ describe("FailureGroupsExperience", () => {
       expect(screen.queryByText(/Resolved groups/)).toBeNull();
     });
     expect(api.reopenFailureGroup).toHaveBeenCalledWith("p1", "res_1");
+  });
+
+  it("reloads the groups when the window changes", async () => {
+    vi.mocked(api.updateFailureGroupingSettings).mockResolvedValueOnce({
+      ...ENABLED_SETTINGS,
+      window_days: 7,
+    });
+    vi.mocked(api.getFailureGroupingState).mockResolvedValueOnce({
+      ...STATE_WITH_GROUPS_AND_OUTLIERS,
+      result: { ...STATE_WITH_GROUPS_AND_OUTLIERS.result!, groups: [], outliers: [], outlier_runs: [] },
+    });
+    render(
+      <FailureGroupsExperience
+        projectId="p1"
+        initialSettings={ENABLED_SETTINGS}
+        initialState={STATE_WITH_GROUPS_AND_OUTLIERS}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.change(await screen.findByLabelText("Window (days)"), { target: { value: "7" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Connection" }));
+    await waitFor(() => {
+      expect(api.getFailureGroupingState).toHaveBeenCalledWith("p1");
+    });
+    expect(api.updateFailureGroupingSettings).toHaveBeenCalledWith(
+      "p1",
+      expect.objectContaining({ window_days: 7 }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole("link", { name: "task-g0" })).toBeNull();
+    });
   });
 
   it("says when a resolved group failed again", () => {
