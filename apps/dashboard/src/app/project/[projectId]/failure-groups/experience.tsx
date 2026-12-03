@@ -18,6 +18,7 @@ import { groupHue } from "./treemap";
 import {
   resolveSelection,
   rowsFor,
+  visibleResult,
   type Picked,
   type Selection,
   type StatusFilter,
@@ -28,6 +29,12 @@ interface FailureGroupsExperienceProps {
   initialSettings: FailureGroupingSettings | null;
   initialState: FailureGroupingState | null;
 }
+
+const STATUS_LABEL: Record<StatusFilter, string> = {
+  failed: "Failed",
+  error: "Errored",
+  all: "All",
+};
 
 export default function FailureGroupsExperience({
   projectId,
@@ -68,9 +75,13 @@ export default function FailureGroupsExperience({
       selection?.kind === next.kind
       && (next.kind !== "group" || selection.kind !== "group" || selection.groupIndex === next.groupIndex);
     setSelection(deselect ? null : next);
-    // A tile counts every run; open it on All when the current filter would hide them all.
-    if (!deselect && result && rowsFor(result, next, statusFilter).length === 0) {
-      setStatusFilter("all");
+  }
+
+  function changeStatusFilter(next: StatusFilter) {
+    setStatusFilter(next);
+    // The map follows the filter, so a picked group it no longer shows is let go.
+    if (selection && result && rowsFor(result, selection, next).length === 0) {
+      setSelection(null);
     }
   }
 
@@ -129,7 +140,7 @@ export default function FailureGroupsExperience({
         statusFilter={statusFilter}
         projectId={projectId}
         onToggle={toggle}
-        onStatusFilterChange={setStatusFilter}
+        onStatusFilterChange={changeStatusFilter}
         onClear={() => setSelection(null)}
       />
     </main>
@@ -198,8 +209,11 @@ function ActiveGroupsBody({
   const hasOutliers = Boolean(result && result.outliers.length > 0);
 
   if (result && (hasGroups || hasOutliers)) {
-    const failed =
-      result.groups.reduce((sum, group) => sum + group.size, 0) + result.outliers.length;
+    const visible = visibleResult(result, statusFilter);
+    const visibleModes = visible.groups.filter((group) => group.size > 0).length;
+    const shown =
+      visible.groups.reduce((sum, group) => sum + group.size, 0) + visible.outliers.length;
+    const runLabel = statusFilter === "all" ? "" : `${STATUS_LABEL[statusFilter].toLowerCase()} `;
     const selectionKey =
       selection?.kind === "group" ? `group-${selection.groupIndex}` : (selection?.kind ?? "all");
     const tableKey = `${selectionKey}:${statusFilter}`;
@@ -207,12 +221,16 @@ function ActiveGroupsBody({
     return (
       <>
         <p className="mt-4 text-xs text-muted-foreground">
-          {failed} failed {failed === 1 ? "run" : "runs"} · {result.groups.length}{" "}
-          {result.groups.length === 1 ? "mode" : "modes"} · {result.outliers.length} unmatched
+          {shown} {runLabel}{shown === 1 ? "run" : "runs"} · {visibleModes}{" "}
+          {visibleModes === 1 ? "mode" : "modes"} · {visible.outliers.length} unmatched
           {state?.refreshed_at ? ` · refreshed ${formatTaskRunRelativeTime(state.refreshed_at)}` : ""}
         </p>
-        {hasGroups ? (
-          <GroupMap className="mt-2" result={result} selection={selection} onToggle={onToggle} />
+        {hasGroups && shown === 0 ? (
+          <p className="mt-3 text-xs text-muted-foreground">
+            No {runLabel}runs in the current groups. Switch the status filter to see the others.
+          </p>
+        ) : hasGroups ? (
+          <GroupMap className="mt-2" result={visible} selection={selection} onToggle={onToggle} />
         ) : (
           <p className="mt-3 text-xs text-muted-foreground">
             No repeated failure modes yet. Unmatched runs are listed below and will cluster once similar failures recur.
@@ -351,7 +369,7 @@ function SelectionBar({
                 statusFilter === option ? "bg-accent" : "hover:bg-accent/50"
               }`}
             >
-              {option === "all" ? "All" : option === "failed" ? "Failed" : "Errored"}
+              {STATUS_LABEL[option]}
             </button>
           ))}
         </div>

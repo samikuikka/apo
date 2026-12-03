@@ -53,6 +53,35 @@ export function outlierRowsFor(
   return rows;
 }
 
+/**
+ * The result as the map and counts show it under a status filter: each group
+ * keeps its index (selection refers to it) with only matching runs, and
+ * unmatched keeps the runs whose status matches or is unknown. A group with no
+ * matching runs ends up with size 0, and the map leaves it out.
+ */
+export function visibleResult(
+  result: FailureGroupingResult,
+  statusFilter: StatusFilter,
+): FailureGroupingResult {
+  if (statusFilter === "all") return result;
+  const groups = result.groups.map((group) => {
+    const runs = group.runs.filter((run) => matchesStatus(run.status, statusFilter, false));
+    return { ...group, runs, size: runs.length };
+  });
+  // An id-only outlier (older results) has no known status, so it stays, as in the run list.
+  const statusById = new Map((result.outlier_runs ?? []).map((run) => [run.run_id, run.status]));
+  const outliers = result.outliers.filter((runId) =>
+    matchesStatus(statusById.get(runId) ?? null, statusFilter, true),
+  );
+  const kept = new Set(outliers);
+  return {
+    ...result,
+    groups,
+    outliers,
+    outlier_runs: (result.outlier_runs ?? []).filter((run) => kept.has(run.run_id)),
+  };
+}
+
 export function rowsFor(
   result: FailureGroupingResult,
   selection: Selection,
