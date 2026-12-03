@@ -22,16 +22,18 @@ export type FailureGroupingPreview = {
   scope: string;
 };
 
+export type FailureRunSummary = {
+  run_id: string;
+  task_id: string;
+  summary: string;
+  status: string | null;
+};
+
 export type FailureGroup = {
   name: string;
   description: string;
   size: number;
-  runs: Array<{
-    run_id: string;
-    task_id: string;
-    summary: string;
-    status: string | null;
-  }>;
+  runs: FailureRunSummary[];
 };
 
 export type FailureGroupingState = {
@@ -45,11 +47,27 @@ export type FailureGroupingState = {
     threshold: number;
     groups: FailureGroup[];
     outliers: string[];
+    outlier_runs?: FailureRunSummary[];
   } | null;
 };
 
+const ISO_DATE_PATTERN =
+  /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/i;
+
 export function failureGroupingPath(projectId: string, suffix = ""): string {
   return `/v1/projects/${encodeURIComponent(projectId)}/failure-grouping${suffix}`;
+}
+
+export function validateValueFlags(
+  flags: Record<string, string | boolean>,
+  names: readonly string[],
+): string | null {
+  for (const name of names) {
+    if (flags[name] === true) {
+      return `--${name} requires a value`;
+    }
+  }
+  return null;
 }
 
 /**
@@ -71,15 +89,9 @@ export function readEnvValue(
     try {
       const content = readFileSync(filePath, "utf8");
       for (const line of content.split("\n")) {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith("#")) continue;
-        const eq = trimmed.indexOf("=");
-        if (eq <= 0) continue;
-        const key = trimmed.slice(0, eq).trim();
-        if (key !== varName) continue;
-        const value = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-        if (value) {
-          return { value, source: filePath };
+        const parsed = parseEnvLine(line);
+        if (parsed && parsed.key === varName && parsed.value) {
+          return { value: parsed.value, source: filePath };
         }
       }
     } catch {
@@ -88,6 +100,30 @@ export function readEnvValue(
   }
 
   return null;
+}
+
+function parseEnvLine(line: string): { key: string; value: string } | null {
+  let trimmed = line.trim();
+  if (!trimmed || trimmed.startsWith("#")) return null;
+  if (trimmed.startsWith("export ") || trimmed.startsWith("export\t")) {
+    trimmed = trimmed.slice(6).trim();
+  }
+  const eq = trimmed.indexOf("=");
+  if (eq <= 0) return null;
+  const key = trimmed.slice(0, eq).trim();
+  let raw = trimmed.slice(eq + 1).trim();
+  if (
+    (raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2) ||
+    (raw.startsWith("'") && raw.endsWith("'") && raw.length >= 2)
+  ) {
+    raw = raw.slice(1, -1);
+  } else {
+    const commentIdx = raw.search(/\s+#/);
+    if (commentIdx >= 0) {
+      raw = raw.slice(0, commentIdx).trim();
+    }
+  }
+  return { key, value: raw };
 }
 
 export function printSettings(settings: FailureGroupingSettings): void {
@@ -102,12 +138,9 @@ export function printSettings(settings: FailureGroupingSettings): void {
   console.log(`Embedding model: ${settings.embedding_model}`);
 }
 
-/**
- * Parse a relative duration ("7d", "24h", "30m") or ISO date/datetime into an
- * ISO-8601 UTC string for the refresh scope API.
- */
 export function parseSinceFlag(raw: string, nowMs = Date.now()): string | null {
-  const rel = /^(\d+)([mhd])$/i.exec(raw.trim());
+  const trimmed = raw.trim();
+  const rel = /^(\d+)([mhd])$/i.exec(trimmed);
   if (rel) {
     const amount = Number(rel[1]);
     if (!Number.isFinite(amount) || amount <= 0) return null;
@@ -115,14 +148,17 @@ export function parseSinceFlag(raw: string, nowMs = Date.now()): string | null {
     const mult = unit === "m" ? 60_000 : unit === "h" ? 3_600_000 : 86_400_000;
     return new Date(nowMs - amount * mult).toISOString();
   }
-  const parsed = Date.parse(raw);
+  if (!ISO_DATE_PATTERN.test(trimmed)) return null;
+  const parsed = Date.parse(trimmed);
   if (Number.isNaN(parsed)) return null;
   return new Date(parsed).toISOString();
 }
 
 export function printPreview(preview: FailureGroupingPreview): void {
   console.log(`Scope:    ${preview.scope}`);
-  console.log(`Matched:  ${preview.matched_runs} failed run${preview.matched_runs === 1 ? "" : "s"}${preview.truncated ? ` (capped at ${preview.limit})` : ""}`);
+  console.log(
+    `Matched:  ${preview.matched_runs} failed run${preview.matched_runs === 1 ? "" : "s"}${preview.truncated ? ` (capped at ${preview.limit})` : ""}`,
+  );
   console.log(`Cached:   ${preview.cached_runs} (0 model calls)`);
   console.log(`New:      ${preview.uncached_runs} (will call summary + embedding models)`);
   console.log(dim("Dry run: no tokens spent."));
@@ -160,9 +196,11 @@ export function printGroupingState(state: FailureGroupingState): void {
 
   console.log(formatTable(["Mode", "Runs", "Share", "Description"], rows));
   console.log("");
+  const runWord = total === 1 ? "run" : "runs";
+  const modeWord = result.groups.length === 1 ? "mode" : "modes";
   console.log(
     dim(
-      `${total} failed runs, ${result.groups.length} modes, ${result.outliers.length} unmatched` +
+      `${total} failed ${runWord}, ${result.groups.length} ${modeWord}, ${result.outliers.length} unmatched` +
         (state.refreshed_at ? ` (refreshed ${state.refreshed_at})` : ""),
     ),
   );

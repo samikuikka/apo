@@ -6,8 +6,16 @@ export type Tile = { x: number; y: number; w: number; h: number };
 
 /** Squarified treemap (Bruls, Huizing, van Wijk), same shape as d3's treemapSquarify. */
 export function squarify(values: number[], x: number, y: number, w: number, h: number): Tile[] {
+  if (
+    w <= 0
+    || h <= 0
+    || values.length === 0
+    || values.some((value) => !Number.isFinite(value) || value <= 0)
+  ) {
+    return [];
+  }
   const total = values.reduce((sum, value) => sum + value, 0);
-  if (total <= 0 || w <= 0 || h <= 0 || values.length === 0) return [];
+  if (total <= 0) return [];
   const scale = (w * h) / total;
   const areas = values.map((value) => value * scale);
   const tiles: Tile[] = [];
@@ -108,9 +116,7 @@ const DESCRIPTION_PX = 4 + 2 * 16;
 /**
  * The name comes first: the count only shows when the full name still fits
  * above it, and the share caption only when it fits under the count
- * (Langfuse's rule, share reservation included). Returns how many lines the
- * name may clamp to, whether count and share render, and whether the
- * description block fits under everything else.
+ * (Langfuse's rule, share reservation included).
  */
 export function tileLabelLayout(
   name: string,
@@ -139,16 +145,10 @@ export function tileLabelLayout(
   };
 }
 
-/**
- * Category hues for groups, following Langfuse's treemap approach (three
- * low-chroma hues cycling by rank, lighter fill for smaller tiles, matching
- * swatches in the run list). Prototype-local: if this surface graduates,
- * add category tokens to docs/design.md instead of keeping raw hues here.
- */
 const CATEGORY_HUES = [
-  "oklch(0.62 0.12 285)",
-  "oklch(0.62 0.11 175)",
-  "oklch(0.68 0.12 70)",
+  "var(--category-1)",
+  "var(--category-2)",
+  "var(--category-3)",
 ] as const;
 
 export function groupHue(rank: number): string {

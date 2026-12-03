@@ -4827,40 +4827,35 @@ def _migrate_to_v72() -> None:
 
 
 def _migrate_to_v73() -> None:
-    """Version 73: failure grouping settings and state tables.
-
-    Off-by-default per-project configuration (key, models, enabled, enabled_at)
-    plus the single-row-per-project refresh result. Fresh databases get both
-    from create_all; this backfills existing ones. No data to migrate.
-    """
     with engine.begin() as conn:
+        ts = _timestamp_type(conn)
         conn.exec_driver_sql(
-            """
+            f"""
             CREATE TABLE IF NOT EXISTS failure_grouping_settings (
                 project VARCHAR NOT NULL PRIMARY KEY,
                 enabled BOOLEAN NOT NULL DEFAULT FALSE,
-                enabled_at TIMESTAMP,
+                enabled_at {ts},
                 base_url VARCHAR NOT NULL DEFAULT 'https://openrouter.ai/api/v1',
                 api_key VARCHAR,
                 summary_model VARCHAR NOT NULL DEFAULT 'deepseek/deepseek-v4.1-flash',
                 embedding_model VARCHAR NOT NULL DEFAULT 'openai/text-embedding-3-small',
                 updated_by_user_id VARCHAR,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                updated_at {ts} DEFAULT CURRENT_TIMESTAMP
             )
             """
         )
         _add_column_if_missing(
-            conn, "failure_grouping_settings", "enabled_at", "TIMESTAMP"
+            conn, "failure_grouping_settings", "enabled_at", ts
         )
         conn.exec_driver_sql(
-            """
+            f"""
             CREATE TABLE IF NOT EXISTS failure_grouping_state (
                 project VARCHAR NOT NULL PRIMARY KEY,
                 status VARCHAR NOT NULL DEFAULT 'idle',
                 error TEXT,
-                refreshed_at TIMESTAMP,
-                groups_json JSON NOT NULL DEFAULT '{}',
-                summaries_json JSON NOT NULL DEFAULT '{}'
+                refreshed_at {ts},
+                groups_json JSON NOT NULL DEFAULT '{{}}',
+                summaries_json JSON NOT NULL DEFAULT '{{}}'
             )
             """
         )

@@ -8,12 +8,14 @@ import {
   parseSinceFlag,
   printGroupingState,
   printPreview,
+  validateValueFlags,
   type FailureGroupingPreview,
   type FailureGroupingState,
 } from "../lib/failure-groups.ts";
 
 const POLL_INTERVAL_MS = 2000;
 const MAX_WAIT_MS = 5 * 60 * 1000;
+const VALUE_FLAGS = ["project", "since", "last", "limit", "batch", "runs"] as const;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -32,8 +34,13 @@ export async function run(
   options?: { pollIntervalMs?: number; maxWaitMs?: number },
 ): Promise<number> {
   const { flags, multiFlags } = parseArgs(argv);
-  const config = resolveConfig(flags);
+  const flagError = validateValueFlags(flags, VALUE_FLAGS);
+  if (flagError) {
+    console.error(flagError);
+    return 2;
+  }
 
+  const config = resolveConfig(flags);
   const projectId = getFlagValue(flags, "project") ?? config.projectId;
   if (!projectId) {
     console.error("--project or a saved project is required");
@@ -43,7 +50,7 @@ export async function run(
   const body: Record<string, unknown> = {};
 
   const sinceRaw = getFlagValue(flags, "since");
-  if (sinceRaw) {
+  if (sinceRaw !== undefined) {
     const parsed = parseSinceFlag(sinceRaw);
     if (!parsed) {
       console.error(`--since must be a duration (e.g. 7d, 24h) or ISO date, got: ${sinceRaw}`);
@@ -53,7 +60,7 @@ export async function run(
   }
 
   const lastRaw = getFlagValue(flags, "last");
-  if (lastRaw) {
+  if (lastRaw !== undefined) {
     const parsed = parsePositiveInt(lastRaw, "last", 1000);
     if (typeof parsed === "string") {
       console.error(parsed);
@@ -63,7 +70,7 @@ export async function run(
   }
 
   const limitRaw = getFlagValue(flags, "limit");
-  if (limitRaw) {
+  if (limitRaw !== undefined) {
     const parsed = parsePositiveInt(limitRaw, "limit", 1000);
     if (typeof parsed === "string") {
       console.error(parsed);
@@ -73,8 +80,13 @@ export async function run(
   }
 
   const batchId = getFlagValue(flags, "batch");
-  if (batchId) {
-    body.batch_id = batchId;
+  if (batchId !== undefined) {
+    const trimmed = batchId.trim();
+    if (!trimmed) {
+      console.error("--batch must not be empty");
+      return 2;
+    }
+    body.batch_id = trimmed;
   }
 
   const rawRuns = getFlagValues(multiFlags, "runs");
@@ -142,9 +154,17 @@ export async function run(
     }
   }
 
+  const timedOut = wait && state.status === "running";
   if (config.json) {
     console.log(formatJson(state));
-    return state.status === "error" ? 1 : 0;
+    return state.status === "error" || timedOut ? 1 : 0;
+  }
+
+  if (timedOut) {
+    console.error(
+      "Timed out waiting for failure grouping refresh. Run 'apo failure-groups show' to check status.",
+    );
+    return 1;
   }
 
   if (!wait && state.status === "running") {

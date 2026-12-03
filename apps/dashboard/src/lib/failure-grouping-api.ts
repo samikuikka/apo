@@ -1,8 +1,3 @@
-/**
- * Failure grouping API: per-project settings (toggle + model connection),
- * refresh trigger, and the resulting grouped state. The API key is
- * write-only; reads carry `has_key`.
- */
 import { apiClient } from "./api-client";
 
 export interface FailureGroupingSettings {
@@ -49,6 +44,7 @@ export interface FailureGroupingResult {
   threshold: number;
   groups: FailureGroup[];
   outliers: string[];
+  outlier_runs?: FailureRunSummary[];
 }
 
 export interface FailureGroupingState {

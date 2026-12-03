@@ -108,6 +108,11 @@
   --type-embedding: oklch(0.62 0.11 290);   /* muted purple */
   --type-retriever: oklch(0.6 0.1 195);     /* muted cyan */
 
+  /* Failure-group treemap and table category swatches. */
+  --category-1: oklch(0.62 0.12 285);
+  --category-2: oklch(0.62 0.11 175);
+  --category-3: oklch(0.68 0.12 70);
+
   /* Sharp corners */
   --radius: 0;
 

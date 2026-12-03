@@ -57,6 +57,8 @@ from ..models.db import (
     ExecutorDB,
     ExecutorEnrollmentTokenDB,
     ExecutorPoolDB,
+    FailureGroupingSettingsDB,
+    FailureGroupingStateDB,
     GithubConnectionDB,
     LoggedCallDB,
     OtlpIngestBatchDB,
@@ -223,6 +225,9 @@ def delete_project_data(
     deleted["agent_task_notes"] = _delete_by_column(
         session, AgentTaskNoteDB, AgentTaskNoteDB.project == project_id
     )
+    deleted["failure_grouping_state"] = _delete_by_column(
+        session, FailureGroupingStateDB, FailureGroupingStateDB.project == project_id
+    )
     # task_revisions reference batch runs via FK, so they must be
     # removed BEFORE agent_task_batch_runs. Their bundle objects were already
     # removed above. Guarded for pre-v12 DBs.
@@ -311,6 +316,11 @@ def delete_project_data(
             session,
             GithubConnectionDB,
             GithubConnectionDB.project == project_id,
+        )
+        deleted["failure_grouping_settings"] = _delete_by_column(
+            session,
+            FailureGroupingSettingsDB,
+            FailureGroupingSettingsDB.project == project_id,
         )
         deleted["project_memberships"] = _delete_by_column(
             session,

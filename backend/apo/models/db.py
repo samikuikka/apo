@@ -2232,12 +2232,8 @@ class InstallationStateDB(SQLModel, table=True):
 
 
 class FailureGroupingSettingsDB(SQLModel, table=True):
-    """Per-project failure-grouping configuration.
-
-    Off by default: no model is ever called until a project member stores a
-    key here and presses Refresh. The key is write-only through the API
-    (reads expose only ``has_key``); it bills every summarize/embed/name call
-    for this project.
+    """The API key is write-only through the API (reads expose only ``has_key``)
+    and bills every summarize/embed/name call for this project.
     """
 
     __tablename__: ClassVar[str] = "failure_grouping_settings"
