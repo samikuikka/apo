@@ -181,7 +181,6 @@ async def resolve_failure_group(
             body.group_name,
             body.run_ids,
             actor.user_id if actor else None,
-            window_cutoff(settings),
         )
     except FailureGroupingError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
@@ -202,7 +201,7 @@ async def reopen_failure_group(
     _ = authorize_project_request(request, session, project_id, minimum_role="member")
     settings = get_settings(session, project_id)
     try:
-        state = reopen_group(session, project_id, resolution_id, window_cutoff(settings))
+        state = reopen_group(session, project_id, resolution_id)
     except FailureGroupingError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     return _state_payload(state, settings)

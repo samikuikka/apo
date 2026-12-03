@@ -109,20 +109,22 @@ def visible_result(
 ) -> dict[str, object]:
     """The stored result without old or resolved runs; groups left empty drop out.
 
-    A group with a run that finished after a namesake was resolved carries that
-    resolution's ``resolved_at``: it failed again since.
+    Resolved runs stay stored in their group, so a group holding runs of a
+    resolution that also shows a run finished after it carries that resolution's
+    ``resolved_at``: it failed again since.
     """
+    resolved_at_by_run: dict[str, datetime] = {}
+    for item in resolved_items:
+        at = _parse_time(item.get("resolved_at"))
+        for run_id in as_list(item.get("run_ids")) or []:
+            if isinstance(run_id, str) and at is not None:
+                resolved_at_by_run[run_id] = max(at, resolved_at_by_run.get(run_id, at))
     resolved = {
         run_id
         for item in resolved_items
         for run_id in as_list(item.get("run_ids")) or []
         if isinstance(run_id, str)
     }
-    resolved_times: dict[str, list[datetime]] = {}
-    for item in resolved_items:
-        name, at = item.get("name"), _parse_time(item.get("resolved_at"))
-        if isinstance(name, str) and at is not None:
-            resolved_times.setdefault(name, []).append(at)
     groups: list[object] = []
     for item in as_list(raw.get("groups")) or []:
         group = as_dict(item)
@@ -136,10 +138,16 @@ def visible_result(
         if not runs:
             continue
         shown: dict[str, object] = {**group, "runs": runs, "size": len(runs)}
-        name = group.get("name")
         latest_run = max((at for run in runs if (at := run_time(run)) is not None), default=None)
-        if isinstance(name, str) and latest_run is not None:
-            earlier = [at for at in resolved_times.get(name, []) if at < latest_run]
+        own_resolutions = [
+            at
+            for value in as_list(group.get("runs")) or []
+            if (run := as_dict(value)) is not None
+            and isinstance(run_id := run.get("run_id"), str)
+            and (at := resolved_at_by_run.get(run_id)) is not None
+        ]
+        if latest_run is not None:
+            earlier = [at for at in own_resolutions if at < latest_run]
             if earlier:
                 shown["resolved_at"] = max(earlier).isoformat()
         groups.append(shown)
@@ -166,7 +174,8 @@ def visible_result(
 def current_resolutions(
     state: FailureGroupingStateDB, cutoff: datetime | None
 ) -> list[dict[str, object]]:
-    """Resolutions still inside the window; an older one's runs have all left it."""
+    """Resolutions still inside the window, for display. All of them stay stored,
+    so widening the window later never brings resolved runs back."""
     return [
         item
         for item in resolutions(state)
@@ -180,7 +189,6 @@ def resolve_group(
     group_name: str,
     run_ids: list[str] | None,
     resolved_by: str | None,
-    cutoff: datetime | None,
 ) -> FailureGroupingStateDB:
     """Resolve the open runs of the groups named ``group_name``.
 
@@ -197,36 +205,39 @@ def resolve_group(
         raise FailureGroupingError(f"no failure group named {group_name!r}")
     wanted = set(run_ids) if run_ids is not None else None
     already = resolved_run_ids(state)
-    open_ids = [
-        run_id
-        for group in named
-        for value in as_list(group.get("runs")) or []
-        if (run := as_dict(value)) is not None
-        and isinstance(run_id := run.get("run_id"), str)
-        and run_id not in already
-        and (wanted is None or run_id in wanted)
-    ]
+    open_ids: list[str] = []
+    description = ""
+    for group in named:
+        found = [
+            run_id
+            for value in as_list(group.get("runs")) or []
+            if (run := as_dict(value)) is not None
+            and isinstance(run_id := run.get("run_id"), str)
+            and run_id not in already
+            and (wanted is None or run_id in wanted)
+        ]
+        if found and not open_ids:
+            description = str(group.get("description", ""))
+        open_ids.extend(found)
     if not open_ids:
         raise FailureGroupingError(f"failure group {group_name!r} has no open runs")
     entry: dict[str, object] = {
         "id": f"res_{secrets.token_hex(6)}",
         "name": group_name,
-        "description": str(named[0].get("description", "")),
+        "description": description,
         "run_ids": list[object](open_ids),
         "resolved_at": datetime.now(timezone.utc).isoformat(),
         "resolved_by": resolved_by,
     }
-    return _store_resolutions(session, state, [*current_resolutions(state, cutoff), entry])
+    return _store_resolutions(session, state, [*resolutions(state), entry])
 
 
-def reopen_group(
-    session: Session, project: str, resolution_id: str, cutoff: datetime | None
-) -> FailureGroupingStateDB:
+def reopen_group(session: Session, project: str, resolution_id: str) -> FailureGroupingStateDB:
     """Undo a resolution: its runs return to the result they are still stored in."""
     state = _locked_state(session, project)
-    current = current_resolutions(state, cutoff)
-    kept = [item for item in current if item.get("id") != resolution_id]
-    if len(kept) == len(current):
+    stored = resolutions(state)
+    kept = [item for item in stored if item.get("id") != resolution_id]
+    if len(kept) == len(stored):
         raise FailureGroupingError(f"no resolution {resolution_id!r}")
     return _store_resolutions(session, state, kept)
 

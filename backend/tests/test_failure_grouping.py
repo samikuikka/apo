@@ -1095,6 +1095,24 @@ class TestResolveEdgeCases:
         assert [[_as_dict(run)["run_id"] for run in _as_list(g["runs"])] for g in groups] == [["a"]]
         # Its run is older than the resolution, so it did not fail again.
         assert groups[0].get("resolved_at") is None
+        assert _as_dict(_as_list(body["resolutions"])[0])["description"] == "second"
+
+        # A new run in the first group, which was never resolved, is not "failed again".
+        state = session.get(FailureGroupingStateDB, "p1")
+        assert state is not None
+        session.refresh(state)
+        state.groups_json = {
+            "groups": [
+                {"name": "X", "description": "first", "runs": [self._run("a", 3), self._run("n", -0.01)]},
+                {"name": "X", "description": "second", "runs": [self._run("c", 2)]},
+            ],
+            "outliers": [],
+            "outlier_runs": [],
+        }
+        session.add(state)
+        session.commit()
+        shown = _as_list(_as_dict(_json_dict(authed.get(STATE))["result"])["groups"])
+        assert [_as_dict(group).get("resolved_at") for group in shown] == [None]
 
     def test_failed_again_is_measured_against_the_resolution_before_the_run(
         self, make_authed_client: MakeAuthedClient, session: Session
@@ -1137,7 +1155,10 @@ class TestResolveEdgeCases:
         session.commit()
         authed = make_authed_client("u1", session)
         assert _json_dict(authed.get(STATE))["resolutions"] == []
-        assert authed.delete(f"{RESOLUTIONS}/res_old").status_code == 404
+        # Hidden, not deleted: a later resolve keeps it, so widening the window keeps "z" resolved.
+        assert authed.post(RESOLUTIONS, json={"group_name": "X"}).status_code == 200
+        session.refresh(state)
+        assert [_as_dict(item)["id"] for item in state.resolutions_json][0] == "res_old"
 
 
 def test_window_bounds_an_explicit_backfill_and_ingest(
