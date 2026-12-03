@@ -170,6 +170,36 @@ describe("FailureGroupsExperience", () => {
     expect(screen.getByRole("link", { name: "task-g0" })).toBeTruthy();
   });
 
+  it("opens an errored-only group's runs instead of an empty list under the Failed filter", () => {
+    const erroredGroup: FailureGroupingState = {
+      ...STATE_WITH_GROUPS_AND_OUTLIERS,
+      result: {
+        ...STATE_WITH_GROUPS_AND_OUTLIERS.result!,
+        groups: [
+          {
+            name: "Seat occupied",
+            description: "Never started",
+            size: 2,
+            runs: [makeRun("run-e0", "task-e0", "error"), makeRun("run-e1", "task-e1", "error")],
+          },
+        ],
+      },
+    };
+    render(
+      <FailureGroupsExperience
+        projectId="p1"
+        initialSettings={ENABLED_SETTINGS}
+        initialState={erroredGroup}
+      />,
+    );
+    expect(screen.queryByRole("link", { name: "task-e0" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Seat occupied, 2 runs" }));
+    expect(screen.getByRole("link", { name: "task-e0" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "task-e1" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("shows unmatched runs even when zero groups have formed yet", () => {
     const outliersOnly: FailureGroupingState = {
       project: "p1",
