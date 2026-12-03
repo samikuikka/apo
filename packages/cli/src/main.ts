@@ -655,11 +655,15 @@ const commands: Record<string, CommandEntry> = {
   },
   "failure-groups resolve": {
     handler: loadCommand("failure-groups-resolve"),
-    help: "Resolve a failure group: its current runs leave the groups until it fails again",
+    help: "Resolve a failure group or single runs: they leave the groups until the failure comes back",
+    options: [
+      ["--runs <id,...>", "Resolve only these run IDs (comma-separated or repeatable). Without a group name, unmatched runs too"],
+    ],
     examples: [
       'apo failure-groups resolve "Shared pool seat occupied by another run"',
+      "apo failure-groups resolve --runs run_a,run_b",
     ],
-    note: "Takes the group's name as 'apo failure-groups show' prints it. A new failure of the same kind brings the group back, marked as failed again. Zero model calls. Supports --json.",
+    note: "Takes the group's name as 'apo failure-groups show' prints it, or run IDs on their own for single runs, unmatched ones included. A new failure of the same kind brings the group back, marked as failed again. Zero model calls. Supports --json.",
   },
   "failure-groups reopen": {
     handler: loadCommand("failure-groups-reopen"),

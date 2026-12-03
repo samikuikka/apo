@@ -196,40 +196,49 @@ def resolve_group(
     and only those are resolved; without them every open run under the name is.
     """
     state = _locked_state(session, project)
-    named = [
-        group
-        for item in as_list((state.groups_json or {}).get("groups")) or []
-        if (group := as_dict(item)) is not None and group.get("name") == group_name
-    ]
+    named = [group for group in _stored_groups(state) if group.get("name") == group_name]
     if not named:
         raise FailureGroupingError(f"no failure group named {group_name!r}")
-    wanted = set(run_ids) if run_ids is not None else None
     already = resolved_run_ids(state)
+    wanted = set(run_ids) if run_ids is not None else None
     open_ids: list[str] = []
     description = ""
     for group in named:
-        found = [
-            run_id
-            for value in as_list(group.get("runs")) or []
-            if (run := as_dict(value)) is not None
-            and isinstance(run_id := run.get("run_id"), str)
-            and run_id not in already
-            and (wanted is None or run_id in wanted)
-        ]
+        found = _open_run_ids(group.get("runs"), wanted, already)
         if found and not open_ids:
             description = str(group.get("description", ""))
         open_ids.extend(found)
     if not open_ids:
         raise FailureGroupingError(f"failure group {group_name!r} has no open runs")
-    entry: dict[str, object] = {
-        "id": f"res_{secrets.token_hex(6)}",
-        "name": group_name,
-        "description": description,
-        "run_ids": list[object](open_ids),
-        "resolved_at": datetime.now(timezone.utc).isoformat(),
-        "resolved_by": resolved_by,
-    }
-    return _store_resolutions(session, state, [*resolutions(state), entry])
+    return _record_resolution(session, state, open_ids, group_name, description, resolved_by)
+
+
+def resolve_runs(
+    session: Session, project: str, run_ids: list[str], resolved_by: str | None
+) -> FailureGroupingStateDB:
+    """Resolve the given runs wherever they are stored, in a group or unmatched.
+
+    A resolution made this way is named after the one group its runs came
+    from, so it reads like any other in the resolved list. Runs from several
+    places, or only unmatched ones, get a plain label instead.
+    """
+    state = _locked_state(session, project)
+    result = state.groups_json or {}
+    already = resolved_run_ids(state)
+    wanted = set(run_ids)
+    found_in: dict[str, tuple[str, str]] = {}
+    for group in _stored_groups(state):
+        label = (str(group.get("name", "")), str(group.get("description", "")))
+        for run_id in _open_run_ids(group.get("runs"), wanted, already):
+            found_in[run_id] = label
+    for run_id in _str_ids(result.get("outliers")):
+        if run_id not in already and run_id in wanted:
+            found_in[run_id] = UNMATCHED_RUNS
+    if not found_in:
+        raise FailureGroupingError("none of the given runs are open")
+    labels = set(found_in.values())
+    name, description = next(iter(labels)) if len(labels) == 1 else SELECTED_RUNS
+    return _record_resolution(session, state, list(found_in), name, description, resolved_by)
 
 
 def reopen_group(session: Session, project: str, resolution_id: str) -> FailureGroupingStateDB:
@@ -255,6 +264,49 @@ def _locked_state(session: Session, project: str) -> FailureGroupingStateDB:
     return state
 
 
+def _stored_groups(state: FailureGroupingStateDB) -> list[dict[str, object]]:
+    return [
+        group
+        for item in as_list((state.groups_json or {}).get("groups")) or []
+        if (group := as_dict(item)) is not None
+    ]
+
+
+def _open_run_ids(runs: object, wanted: set[str] | None, already: set[str]) -> list[str]:
+    """Ids of stored runs that are not resolved yet and, when given, are wanted."""
+    return [
+        run_id
+        for value in as_list(runs) or []
+        if (run := as_dict(value)) is not None
+        and isinstance(run_id := run.get("run_id"), str)
+        and run_id not in already
+        and (wanted is None or run_id in wanted)
+    ]
+
+
+def _str_ids(raw: object) -> list[str]:
+    return [run_id for run_id in as_list(raw) or [] if isinstance(run_id, str)]
+
+
+def _record_resolution(
+    session: Session,
+    state: FailureGroupingStateDB,
+    run_ids: list[str],
+    name: str,
+    description: str,
+    resolved_by: str | None,
+) -> FailureGroupingStateDB:
+    entry: dict[str, object] = {
+        "id": f"res_{secrets.token_hex(6)}",
+        "name": name,
+        "description": description,
+        "run_ids": list[object](run_ids),
+        "resolved_at": datetime.now(timezone.utc).isoformat(),
+        "resolved_by": resolved_by,
+    }
+    return _store_resolutions(session, state, [*resolutions(state), entry])
+
+
 def _store_resolutions(
     session: Session, state: FailureGroupingStateDB, items: list[dict[str, object]]
 ) -> FailureGroupingStateDB:
@@ -272,3 +324,8 @@ def _parse_time(value: object) -> datetime | None:
         return as_utc(datetime.fromisoformat(value))
     except ValueError:
         return None
+
+
+# Name and description for a resolution that cannot take them from one group.
+UNMATCHED_RUNS = ("Unmatched runs", "")
+SELECTED_RUNS = ("Selected runs", "")

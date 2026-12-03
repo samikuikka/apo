@@ -881,23 +881,26 @@ many runs. Groups are advisory derived data and never change a verdict.
   details stripped so duplicates of one mistake converge), embedded (one
   embedding call), clustered by cosine similarity at a fixed threshold (greedy
   single-linkage, minimum size 2), and each cluster is named with one chat
-  call that also sees contrast summaries. Evidence per run: failed check items
-  (name and reasoning), the tool call sequence and last reply from the run's
-  OTLP spans, and the run error.
+  call that also sees contrast summaries. With no embedding model (a
+  chat-only provider such as Anthropic), the summary model clusters and names
+  in one call, and matches each new run to a group by name in one call.
+  Evidence per run: failed check items (name and reasoning), the tool call
+  sequence and last reply from the run's OTLP spans, and the run error.
 - **Spend contract**: nothing calls a model while the per-project settings are
-  disabled or keyless. `failure_grouping_settings` (schema v73) holds the
+  disabled or keyless. `failure_grouping_settings` (schema v74) holds the
   enabled flag, `enabled_at`, an OpenAI-compatible base URL, a write-only API
-  key, and the summary and embedding models; every call bills to that key.
+  key, the summary and embedding models (the embedding model may be empty),
+  and `window_days`; every call bills to that key.
 - **Automatic path**: `emit_task_run_event` schedules an ingest whenever a
   task run ends `failed` or `error`. `ingest_failed_run` skips runs that
-  finished before `enabled_at`; otherwise it summarizes and embeds that one
+  finished before `enabled_at` or outside the run window; otherwise it summarizes and embeds that one
   run and matches it against group centroids. A match joins the group with no
   naming call. A miss appends to the outliers, and five new unmatched runs
   since the last re-cluster trigger a re-cluster of the runs since `enabled_at`.
 - **Explicit path**: a refresh takes an optional scope (`since`, `last`,
   `batch_id`, `run_ids`), always bounded by `limit` (default 200, max 1000).
   Without a scope it covers only runs since `enabled_at`, so history is never
-  processed by accident. `POST .../failure-grouping/preview` reports the
+  processed by accident. The run window bounds every scope, backfills included. `POST .../failure-grouping/preview` reports the
   matched, cached, and uncached counts for a scope with zero model calls.
 - **Cache**: `failure_grouping_state.summaries_json` maps a hash of the run's
   evidence to its model-tagged summary and embedding, so unchanged runs on the
@@ -906,8 +909,18 @@ many runs. Groups are advisory derived data and never change a verdict.
   payloads, plus outlier run ids and `outlier_runs` payloads. A per-project
   `threading.Lock` serializes the background ingest against a manual refresh,
   and an atomic slot claim prevents concurrent refreshes.
+- **Visibility** (`services/failure_grouping/visibility.py`): a run leaves
+  what the map shows when it is older than `window_days` (default 30, counted
+  back from now, so the window slides on its own; `0` keeps every run) or
+  belongs to a stored resolution. `failure_grouping_state.resolutions_json`
+  lists resolutions with their run ids, so they outlive refreshes and
+  renames; a group holding a run newer than a resolution of its other runs is
+  shown as failed again. `POST .../failure-grouping/resolutions` takes a
+  group name, run ids, or both (members only) and costs no model call;
+  `DELETE .../resolutions/{id}` reopens one.
 - **Auth**: viewers read settings (key redacted to `has_key`), state, and
-  previews; members configure settings and start refreshes.
+  previews; members configure settings, start refreshes, and resolve or
+  reopen groups.
 
 Routes live in `backend/apo/routes/failure_grouping.py`, the dashboard page is
 `/project/{id}/failure-groups`, and the CLI surface is `apo failure-groups

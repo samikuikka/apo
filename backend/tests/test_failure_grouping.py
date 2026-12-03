@@ -1065,11 +1065,18 @@ class TestResolveAndWindow:
 
 
 class TestResolveEdgeCases:
-    def _state(self, session: Session, groups: list[dict[str, object]]) -> None:
+    def _state(
+        self, session: Session, groups: list[dict[str, object]], outliers: list[str] | None = None
+    ) -> None:
+        unmatched = outliers or []
         state = FailureGroupingStateDB(
             project="p1",
             status="ready",
-            groups_json={"groups": list[object](groups), "outliers": [], "outlier_runs": []},
+            groups_json={
+                "groups": list[object](groups),
+                "outliers": list[object](unmatched),
+                "outlier_runs": [self._run(run_id, 1) for run_id in unmatched],
+            },
         )
         session.add(state)
         session.commit()
@@ -1159,6 +1166,59 @@ class TestResolveEdgeCases:
         assert authed.post(RESOLUTIONS, json={"group_name": "X"}).status_code == 200
         session.refresh(state)
         assert [_as_dict(item)["id"] for item in state.resolutions_json][0] == "res_old"
+
+    def test_resolve_single_runs_by_id_without_a_group_name(
+        self, make_authed_client: MakeAuthedClient, session: Session
+    ) -> None:
+        _seed(session)
+        self._state(
+            session,
+            [{"name": "X", "description": "d", "runs": [self._run("a", 3), self._run("c", 2)]}],
+            outliers=["z"],
+        )
+        authed = make_authed_client("u1", session)
+
+        # One run of the group leaves; the rest of the group and the unmatched run stay.
+        body = _json_dict(authed.post(RESOLUTIONS, json={"run_ids": ["c"]}))
+        result = _as_dict(body["result"])
+        groups = _as_list(result["groups"])
+        assert [_as_dict(run)["run_id"] for run in _as_list(_as_dict(groups[0])["runs"])] == ["a"]
+        assert _as_list(result["outliers"]) == ["z"]
+        resolution = _as_dict(_as_list(body["resolutions"])[0])
+        assert (resolution["name"], resolution["run_count"]) == ("X", 1)
+
+        # An unmatched run is resolved the same way, and leaves the unmatched list.
+        body = _json_dict(authed.post(RESOLUTIONS, json={"run_ids": ["z"]}))
+        result = _as_dict(body["result"])
+        assert _as_list(result["outliers"]) == []
+        assert _as_list(result["outlier_runs"]) == []
+        assert _as_dict(_as_list(body["resolutions"])[0])["name"] == "Unmatched runs"
+
+    def test_resolve_by_id_from_several_places_reads_as_selected_runs(
+        self, make_authed_client: MakeAuthedClient, session: Session
+    ) -> None:
+        _seed(session)
+        self._state(
+            session, [{"name": "X", "description": "d", "runs": [self._run("a", 3)]}], outliers=["z"]
+        )
+        authed = make_authed_client("u1", session)
+        # An id that is stored nowhere is skipped, not an error.
+        body = _json_dict(authed.post(RESOLUTIONS, json={"run_ids": ["a", "z", "not-there"]}))
+        resolution = _as_dict(_as_list(body["resolutions"])[0])
+        assert (resolution["name"], resolution["run_count"]) == ("Selected runs", 2)
+        assert _as_dict(body["result"])["groups"] == []
+
+    def test_resolve_needs_a_name_or_ids_and_open_runs(
+        self, make_authed_client: MakeAuthedClient, session: Session
+    ) -> None:
+        _seed(session)
+        self._state(session, [{"name": "X", "description": "d", "runs": [self._run("a", 3)]}])
+        authed = make_authed_client("u1", session)
+        assert authed.post(RESOLUTIONS, json={}).status_code == 422
+        assert authed.post(RESOLUTIONS, json={"group_name": ""}).status_code == 422
+        unknown = authed.post(RESOLUTIONS, json={"run_ids": ["nope"]})
+        assert unknown.status_code == 404
+        assert "none of the given runs are open" in unknown.text
 
 
 def test_window_bounds_an_explicit_backfill_and_ingest(

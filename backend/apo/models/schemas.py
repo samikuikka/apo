@@ -2,10 +2,10 @@
 
 import re
 from datetime import datetime
-from typing import Annotated, Literal, cast, get_args
+from typing import Annotated, Literal, Self, cast, get_args
 
 from sqlalchemy import Column
-from pydantic import AfterValidator, ValidationError, field_validator
+from pydantic import AfterValidator, ValidationError, field_validator, model_validator
 from pydantic import Field as PDField
 from sqlmodel import JSON, Field, SQLModel
 from sqlmodel._compat import SQLModelConfig
@@ -2192,11 +2192,20 @@ class FailureGroupingResolution(SQLModel):
 
 
 class ResolveFailureGroupRequest(SQLModel):
+    """A group name, run ids, or both; with both, only those runs of that group."""
+
     model_config = {"extra": "forbid"}
 
-    group_name: str = Field(min_length=1)
-    # The runs of the group as shown; names can repeat, so these pick the group.
+    group_name: str | None = Field(default=None, min_length=1)
+    # Alone, the ids reach any stored run, unmatched ones included. Names can
+    # repeat, so with a name they pick one group among those that share it.
     run_ids: list[str] | None = None
+
+    @model_validator(mode="after")
+    def _has_a_target(self) -> Self:
+        if self.group_name is None and not self.run_ids:
+            raise ValueError("give a group name, run ids, or both")
+        return self
 
 
 class FailureGroupingState(SQLModel):
