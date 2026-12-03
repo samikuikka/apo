@@ -620,7 +620,7 @@ const commands: Record<string, CommandEntry> = {
       "apo failure-groups config --enable --key-env OPENAI_API_KEY --base-url https://api.openai.com/v1",
       "apo failure-groups config --disable",
     ],
-    note: "Nothing calls a model until grouping is enabled and you run 'apo failure-groups refresh'. The model key is write-only and never printed back. Supports --json.",
+    note: "Nothing calls a model while grouping is off or has no key. Once enabled, new failed runs are grouped automatically; old runs need an explicit 'apo failure-groups refresh' backfill. The model key is write-only and never printed back. Supports --json.",
   },
   "failure-groups refresh": {
     handler: loadCommand("failure-groups-refresh"),

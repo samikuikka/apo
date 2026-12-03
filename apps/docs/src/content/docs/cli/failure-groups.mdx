@@ -117,7 +117,7 @@ When you pass several scope flags, all of them apply.
 }
 ```
 
-`status` is `idle` (never refreshed), `running`, `ready`, or `error`. `result` is `null` unless the status is `ready`. Each entry in `groups[].runs` carries:
+`status` is `idle` (never refreshed), `running`, `ready`, or `error`. `result` is `null` until the first refresh completes, and keeps the last stored result while a later refresh is running or errored. Each entry in `groups[].runs` and `outlier_runs` carries:
 
 | Field | Meaning |
 |---|---|
@@ -128,15 +128,15 @@ When you pass several scope flags, all of them apply.
 | `failed_check_count`, `total_check_count` | The run's test breakdown. |
 | `configured_model` | The model the run was configured with. |
 
-`outliers` lists the run ids of unmatched runs. `config --json` and `refresh --json` print the settings and the state in these same shapes.
+`outliers` lists the run ids of unmatched runs, and `outlier_runs` carries their run summaries. `config --json` and `refresh --json` print the settings and the state in these same shapes.
 
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
-| `0` | The command did its job. `refresh --wait` also exits 0 when the refresh is still running after five minutes. |
-| `1` | No saved project and no `--project`; `--key-env` names a variable that is not set; or the latest refresh ended in an error (`show`, `refresh --wait`). |
-| `2` | Usage error (`--enable` together with `--disable`, a bad `--since` or `--last` value), or the backend refused the call: 422 when grouping is off or has no key, 409 when a refresh is already running. |
+| `0` | The command did its job. |
+| `1` | No saved project and no `--project`; `--key-env` names a variable that is not set; `refresh --wait` timed out while the refresh was still running; or the latest refresh ended in an error (`show`, `refresh --wait`). |
+| `2` | Usage error (`--enable` together with `--disable`, conflicting key flags, a missing flag value, or a bad `--since` or `--last` value), or the backend refused the call: 422 when grouping is off or has no key, 409 when a refresh is already running. |
 
 ## See also
 

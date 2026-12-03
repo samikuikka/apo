@@ -53,9 +53,10 @@ Tailwind colors (`text-red-400`, `bg-green-500/10`).
 | `--warning` | `oklch(0.7 0.14 70)` | Warnings |
 | `--primary` | white on black | The single primary action per view |
 
-**Accent discipline.** Small palette (red/green/amber) plus trace type-color
-tokens (`--type-generation/tool/agent/embedding/retriever`), all low-chroma.
-Don't introduce new accent hues ad-hoc — add a token here first.
+**Accent discipline.** Small palette (red/green/amber), trace type-color
+tokens (`--type-generation/tool/agent/embedding/retriever`), and failure-group
+category tokens (`--category-1/2/3`), all low-chroma. Don't introduce new
+accent hues ad-hoc: add a token here first.
 
 **Alpha over solid.** Use `/opacity` modifiers (`bg-foreground/10`,
 `border-border/50`) for tints, not new solid colors.

@@ -876,7 +876,7 @@ Failure grouping clusters a project's failed task runs into a small set of
 named failure modes, so a red suite can be read as a few problems instead of
 many runs. Groups are advisory derived data and never change a verdict.
 
-- **Pipeline** (`services/failure_grouping.py`): each failed or errored run is
+- **Pipeline** (`services/failure_grouping/`): each failed or errored run is
   reduced to one 30-word behavior summary (one chat call, with instance
   details stripped so duplicates of one mistake converge), embedded (one
   embedding call), clustered by cosine similarity at a fixed threshold (greedy
@@ -892,19 +892,20 @@ many runs. Groups are advisory derived data and never change a verdict.
   task run ends `failed` or `error`. `ingest_failed_run` skips runs that
   finished before `enabled_at`; otherwise it summarizes and embeds that one
   run and matches it against group centroids. A match joins the group with no
-  naming call. A miss appends to the outliers, and five outliers trigger a
-  re-cluster of the runs since `enabled_at`.
+  naming call. A miss appends to the outliers, and five new unmatched runs
+  since the last re-cluster trigger a re-cluster of the runs since `enabled_at`.
 - **Explicit path**: a refresh takes an optional scope (`since`, `last`,
   `batch_id`, `run_ids`), always bounded by `limit` (default 200, max 1000).
   Without a scope it covers only runs since `enabled_at`, so history is never
   processed by accident. `POST .../failure-grouping/preview` reports the
   matched, cached, and uncached counts for a scope with zero model calls.
 - **Cache**: `failure_grouping_state.summaries_json` maps a hash of the run's
-  evidence to its summary and embedding, so unchanged runs are never billed
-  twice; only the naming calls repeat on a full refresh. `groups_json` holds
-  the latest result: named groups with member run payloads, plus outlier run
-  ids. A per-project `threading.Lock` serializes the background ingest
-  against a manual refresh.
+  evidence to its model-tagged summary and embedding, so unchanged runs on the
+  same models are never billed twice; only the naming calls repeat on a full
+  refresh. `groups_json` holds the latest result: named groups with member run
+  payloads, plus outlier run ids and `outlier_runs` payloads. A per-project
+  `threading.Lock` serializes the background ingest against a manual refresh,
+  and an atomic slot claim prevents concurrent refreshes.
 - **Auth**: viewers read settings (key redacted to `has_key`), state, and
   previews; members configure settings and start refreshes.
 

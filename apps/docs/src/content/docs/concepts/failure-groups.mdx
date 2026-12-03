@@ -60,7 +60,7 @@ Grouping calls a model, so it bills someone. That someone is you, with your own 
 |---|---|
 | Turning grouping on | none |
 | A new failed run finishes | 1 summary, 1 embedding |
-| Unmatched runs reach 5 | a re-cluster of the runs since enabling: 1 naming call per group, no new summaries |
+| 5 new unmatched runs arrive | a re-cluster of the runs since enabling: 1 naming call per group, no new summaries |
 | **Refresh Groups** in the dashboard | summaries only for runs not yet cached, plus 1 naming call per group |
 | `apo failure-groups refresh` | the same, over the runs in its scope |
 | `apo failure-groups refresh --dry-run` | none |
@@ -105,7 +105,7 @@ Open a project's **Failure Groups** in the left menu.
 | On the page | What it shows |
 |---|---|
 | **Map** | One tile per failure mode. A tile's area is its share of the failed runs. Click a tile to narrow the run list to that mode. |
-| **Unmatched** | A tile of its own for the runs no existing mode explains. A new failure mode starts here. Unmatched entries carry only a run id, so they are listed under **All**. |
+| **Unmatched** | A tile of its own for the runs no existing mode explains. A new failure mode starts here. Click it to filter the run list to unmatched runs. |
 | **Status filter** | **Failed**, **Errored**, or **All**. The list starts on Failed: errored runs usually produced no tests or trace, so they add little. |
 | **Run list** | The runs in the selected mode, each with its one sentence summary and a link into the run. |
 | **Settings** | The on/off toggle, the key, the base URL, and the two models. |

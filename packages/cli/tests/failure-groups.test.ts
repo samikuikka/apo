@@ -1,7 +1,12 @@
+import { mkdtempSync, rmSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { main } from "../src/main.ts";
 import { run as runConfig } from "../src/commands/failure-groups-config.ts";
 import { run as runRefresh } from "../src/commands/failure-groups-refresh.ts";
 import { run as runShow } from "../src/commands/failure-groups-show.ts";
+import { parseSinceFlag, readEnvValue } from "../src/lib/failure-groups.ts";
 import { stripAnsi } from "../src/lib/format.ts";
 
 function mockResponse(body: unknown, status = 200): Response {
@@ -67,6 +72,36 @@ const READY_STATE = {
   },
 };
 
+describe("failure-groups helpers", () => {
+  it("parses relative durations and ISO dates while rejecting bare numbers", () => {
+    const now = Date.parse("2026-12-03T12:00:00.000Z");
+    expect(parseSinceFlag("7d", now)).toBe("2026-11-26T12:00:00.000Z");
+    expect(parseSinceFlag("24h", now)).toBe("2026-12-02T12:00:00.000Z");
+    expect(parseSinceFlag("2026-12-01", now)).toBe("2026-12-01T00:00:00.000Z");
+    expect(parseSinceFlag("2026-12-01T14:00:00+02:00", now)).toBe("2026-12-01T12:00:00.000Z");
+    expect(parseSinceFlag("7", now)).toBeNull();
+    expect(parseSinceFlag("foo 1", now)).toBeNull();
+    expect(parseSinceFlag("0d", now)).toBeNull();
+  });
+
+  it("reads export-prefixed, quoted, and inline-commented .env lines", () => {
+    const dir = mkdtempSync(join(tmpdir(), "apo-fg-env-"));
+    try {
+      writeFileSync(
+        join(dir, ".env"),
+        [
+          'export OPENROUTER_API_KEY="sk-quoted-val"',
+          "PLAIN_KEY=sk-plain # trailing comment",
+        ].join("\n"),
+      );
+      expect(readEnvValue("OPENROUTER_API_KEY", dir, {})?.value).toBe("sk-quoted-val");
+      expect(readEnvValue("PLAIN_KEY", dir, {})?.value).toBe("sk-plain");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("failure-groups config", () => {
   const savedKey = process.env.OPENROUTER_API_KEY;
 
@@ -123,12 +158,16 @@ describe("failure-groups config", () => {
     }
   });
 
-  it("rejects passing both --enable and --disable", async () => {
+  it("rejects conflicting flags and missing flag values with exit code 2", async () => {
     const cap = captureConsole();
     try {
-      const code = await runConfig([...BASE, "--enable", "--disable"]);
-      expect(code).toBe(2);
+      expect(await runConfig([...BASE, "--enable", "--disable"])).toBe(2);
+      expect(await runConfig([...BASE, "--model-key", "sk-1", "--from-env"])).toBe(2);
+      expect(await runConfig([...BASE, "--key-env"])).toBe(2);
+      expect(await runConfig([...BASE, "--base-url", "   "])).toBe(2);
       expect(cap.errors.join("\n")).toContain("Cannot pass both");
+      expect(cap.errors.join("\n")).toContain("Cannot combine --model-key");
+      expect(cap.errors.join("\n")).toContain("--key-env requires a value");
     } finally {
       cap.restore();
     }
@@ -160,7 +199,10 @@ describe("failure-groups refresh", () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(
-        mockResponse({ project: "proj-a", status: "running", error: null, refreshed_at: null, result: null }, 202),
+        mockResponse(
+          { project: "proj-a", status: "running", error: null, refreshed_at: null, result: null },
+          202,
+        ),
       );
     const cap = captureConsole();
     try {
@@ -180,7 +222,10 @@ describe("failure-groups refresh", () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(
-        mockResponse({ project: "proj-a", status: "running", error: null, refreshed_at: null, result: null }, 202),
+        mockResponse(
+          { project: "proj-a", status: "running", error: null, refreshed_at: null, result: null },
+          202,
+        ),
       )
       .mockResolvedValueOnce(mockResponse(READY_STATE));
     const cap = captureConsole();
@@ -189,6 +234,23 @@ describe("failure-groups refresh", () => {
       expect(code).toBe(0);
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(stripAnsi(cap.logs.join("\n"))).toContain("Skipped content search");
+    } finally {
+      cap.restore();
+    }
+  });
+
+  it("exits 1 when --wait times out while still running", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      mockResponse(
+        { project: "proj-a", status: "running", error: null, refreshed_at: null, result: null },
+        202,
+      ),
+    );
+    const cap = captureConsole();
+    try {
+      const code = await runRefresh([...BASE, "--wait"], { pollIntervalMs: 1, maxWaitMs: 0 });
+      expect(code).toBe(1);
+      expect(cap.errors.join("\n")).toContain("Timed out waiting");
     } finally {
       cap.restore();
     }
@@ -239,11 +301,46 @@ describe("failure-groups refresh", () => {
     }
   });
 
-  it("rejects invalid --since or --last flags", async () => {
+  it("forwards repeatable --runs through main() entrypoint", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      mockResponse({
+        project: "proj-a",
+        matched_runs: 2,
+        cached_runs: 0,
+        uncached_runs: 2,
+        limit: 200,
+        truncated: false,
+        scope: "2 selected run(s) (limit 200)",
+      }),
+    );
+    const cap = captureConsole();
+    try {
+      const code = await main([
+        "failure-groups",
+        "refresh",
+        ...BASE,
+        "--runs",
+        "r1",
+        "--runs",
+        "r2",
+        "--dry-run",
+      ]);
+      expect(code).toBe(0);
+      const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(JSON.parse(String(init.body)).run_ids).toEqual(["r1", "r2"]);
+    } finally {
+      cap.restore();
+    }
+  });
+
+  it("rejects invalid or valueless scope flags", async () => {
     const cap = captureConsole();
     try {
       expect(await runRefresh([...BASE, "--since", "not-a-date"])).toBe(2);
+      expect(await runRefresh([...BASE, "--since", "7"])).toBe(2);
       expect(await runRefresh([...BASE, "--last", "0"])).toBe(2);
+      expect(await runRefresh([...BASE, "--last"])).toBe(2);
+      expect(await runRefresh([...BASE, "--runs"])).toBe(2);
     } finally {
       cap.restore();
     }
@@ -277,7 +374,7 @@ describe("failure-groups show", () => {
       expect(code).toBe(0);
       const out = stripAnsi(cap.logs.join("\n"));
       expect(out).toContain("Skipped content search");
-      expect(out).toContain("6 failed runs, 1 modes, 1 unmatched");
+      expect(out).toContain("6 failed runs, 1 mode, 1 unmatched");
     } finally {
       cap.restore();
     }
@@ -285,7 +382,13 @@ describe("failure-groups show", () => {
 
   it("exits 1 when state is error", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      mockResponse({ project: "proj-a", status: "error", error: "bad key", refreshed_at: null, result: null }),
+      mockResponse({
+        project: "proj-a",
+        status: "error",
+        error: "bad key",
+        refreshed_at: null,
+        result: null,
+      }),
     );
     const cap = captureConsole();
     try {

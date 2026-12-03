@@ -2115,8 +2115,6 @@ class FailureGroupingSettings(SQLModel):
 
 
 class UpdateFailureGroupingSettingsRequest(SQLModel):
-    """Request body for ``PUT /v1/projects/{id}/failure-grouping/settings``."""
-
     model_config = {"extra": "forbid"}
 
     enabled: bool | None = None
@@ -2144,8 +2142,6 @@ class RefreshFailureGroupingRequest(SQLModel):
 
 
 class FailureGroupingPreview(SQLModel):
-    """Dry-run count before spending tokens on a scoped refresh."""
-
     project: str
     matched_runs: int
     cached_runs: int
@@ -2155,19 +2151,35 @@ class FailureGroupingPreview(SQLModel):
     scope: str
 
 
-class FailureGroupingGroups(SQLModel):
-    """The refresh result rendered for the dashboard."""
+class FailureGroupingRunSummary(SQLModel):
+    run_id: str
+    task_id: str
+    summary: str
+    status: str | None = None
+    started_at: str | None = None
+    completed_at: str | None = None
+    failed_check_count: int | None = None
+    total_check_count: int | None = None
+    configured_model: str | None = None
 
+
+class FailureGroupingGroup(SQLModel):
+    name: str
+    description: str
+    size: int
+    runs: list[FailureGroupingRunSummary]
+
+
+class FailureGroupingGroups(SQLModel):
     model: str
     embedding_model: str
     threshold: float
-    groups: list[JsonMap]
+    groups: list[FailureGroupingGroup]
     outliers: list[str]
+    outlier_runs: list[FailureGroupingRunSummary] = Field(default_factory=list)
 
 
 class FailureGroupingState(SQLModel):
-    """Status plus the latest groups for a project."""
-
     project: str
     status: str  # idle | running | ready | error
     error: str | None = None
