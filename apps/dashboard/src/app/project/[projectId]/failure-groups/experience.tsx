@@ -17,6 +17,7 @@ import SettingsDialog from "./SettingsDialog";
 import { groupHue } from "./treemap";
 import {
   resolveSelection,
+  rowsFor,
   type Picked,
   type Selection,
   type StatusFilter,
@@ -63,12 +64,14 @@ export default function FailureGroupsExperience({
   }, [state?.status, projectId]);
 
   function toggle(next: Picked) {
-    setSelection((current) =>
-      current?.kind === next.kind
-      && (next.kind !== "group" || current.kind !== "group" || current.groupIndex === next.groupIndex)
-        ? null
-        : next,
-    );
+    const deselect =
+      selection?.kind === next.kind
+      && (next.kind !== "group" || selection.kind !== "group" || selection.groupIndex === next.groupIndex);
+    setSelection(deselect ? null : next);
+    // A tile counts every run; open it on All when the current filter would hide them all.
+    if (!deselect && result && rowsFor(result, next, statusFilter).length === 0) {
+      setStatusFilter("all");
+    }
   }
 
   async function refresh() {
