@@ -1,6 +1,6 @@
 ---
 title: "apo failure-groups"
-description: "Turn failure grouping on with your model key, backfill older runs by scope, and read the named failure modes."
+description: "Turn failure grouping on with your model key, backfill older runs by scope, and read or resolve the named failure modes."
 ---
 
 import TerminalDemo from '../../../components/demos/TerminalDemo.astro';
@@ -15,7 +15,8 @@ apo failure-groups config [--enable | --disable] [--from-env | --key-env <var> |
 apo failure-groups refresh [--last <n> | --since <when> | --batch <id> | --runs <id,…>]
   [--limit <n>] [--dry-run] [--wait]
 apo failure-groups show
-apo failure-groups resolve "<group name>"
+apo failure-groups resolve "<group name>" [--runs <id,…>]
+apo failure-groups resolve --runs <id,…>
 apo failure-groups reopen <resolution id>
 ```
 
@@ -142,13 +143,45 @@ apo failure-groups resolve "Shared pool seat occupied by another run"
 apo failure-groups reopen res_0a1b2c3d4e5f
 ```
 
+### Single runs
+
+`--runs` resolves run ids instead of a whole group. With a group name it takes only those runs of that group. On its own it takes any stored run, an unmatched one too, so one flaky run leaves the map without waiting for the window. Run ids come from `show --json`: `outliers`, and the `runs` of each group.
+
+In the resolved list the entry takes the group's name when all its runs come from one group. Otherwise it reads **Unmatched runs** or **Selected runs**.
+
+<TerminalDemo
+  command="apo failure-groups resolve --runs run_c"
+  lines={[
+    { text: "Resolved 1 run.", tone: "bold" },
+    { text: "" },
+    { text: "Mode                            Runs  Share  Description", tone: "bold" },
+    { text: "──────────────────────────────  ────  ─────  ───────────────────────────────────────────────────", tone: "dim" },
+    { text: "Never submitted a final answer  13    38%    Agent kept analyzing and the run ended with no deliverable." },
+    { text: "Skipped the source document     12    35%    Agent answered from memory without reading the input file." },
+    { text: "Report omits required fields    3     9%     Deliverable is missing the summary and risk sections." },
+    { text: "" },
+    { text: "34 failed runs, 3 modes, 6 unmatched (refreshed 2026-12-02T18:52:40.004411+00:00)", tone: "dim" },
+    { text: "" },
+    { text: "Resolved        Runs  When                              Id", tone: "bold" },
+    { text: "──────────────  ────  ────────────────────────────────  ────────────────", tone: "dim" },
+    { text: "Unmatched runs  1     2026-12-02T18:54:02.113377+00:00  res_9c1e0b7a4d22" },
+    { text: "Reopen one with 'apo failure-groups reopen <id>'.", tone: "dim" },
+  ]}
+/>
+
+### resolve options
+
+| Option | Description |
+|---|---|
+| `--runs <id,…>` | Resolve only these run ids, comma-separated or repeated. Without a group name they may be unmatched runs. |
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | `0` | The command did its job. |
 | `1` | No saved project and no `--project`; `--key-env` names a variable that is not set; `refresh --wait` timed out while the refresh was still running; or the latest refresh ended in an error (`show`, `refresh --wait`). |
-| `2` | Usage error (`--enable` together with `--disable`, conflicting key flags, a missing flag value, a bad `--since`, `--last` or `--window-days` value, or no group name or resolution id), or the backend refused the call: 422 when grouping is off or has no key, 409 when a refresh is already running, 404 when `resolve` names no group with open runs or `reopen` names no resolution. |
+| `2` | Usage error (`--enable` together with `--disable`, conflicting key flags, a missing flag value, a bad `--since`, `--last` or `--window-days` value, or no group name and no run ids for `resolve`), or the backend refused the call: 422 when grouping is off or has no key, 409 when a refresh is already running, 404 when `resolve` names no group with open runs or none of its run ids is open, or `reopen` names no resolution. |
 
 ## See also
 

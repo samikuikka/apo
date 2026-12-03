@@ -41,7 +41,7 @@ The core loop: run a task, read its verdict, open its trace when something fails
 | [`apo notes`](/cli/notes/) | Record and read what the project has learned about a task, its tests, or a folder of tasks. `runs show` prints the ones that apply. |
 | [`apo runs delete`](/cli/runs-delete/) | Permanently delete garbage runs (harness failures, wrong environment). `--yes` required; admin only. |
 | [`apo runs export`](/cli/runs-export/) | Dump a run as a self-contained JSON bundle, the backup before evidence expires or a run is deleted. |
-| [`apo failure-groups`](/cli/failure-groups/) | Cluster failed runs into a few named failure modes. `config` turns grouping on with your own model key, `refresh` groups new or backfilled runs, `show` prints the result, `resolve` and `reopen` take a fixed mode off the map and back. |
+| [`apo failure-groups`](/cli/failure-groups/) | Cluster failed runs into a few named failure modes. `config` turns grouping on with your own model key, `refresh` groups new or backfilled runs, `show` prints the result, `resolve` and `reopen` take a fixed mode, or single runs, off the map and back. |
 | [`apo traces import`](/cli/traces-import/) | Import a Claude Code / Codex session transcript as a run. |
 | [`apo traces list`](/cli/traces-list/) | List recent traces. |
 | [`apo traces show`](/cli/traces-show/) | Show a trace's call tree, timing, tokens, cost. |

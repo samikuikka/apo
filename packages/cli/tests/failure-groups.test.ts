@@ -468,6 +468,32 @@ describe("failure-groups resolve and reopen", () => {
     }
   });
 
+  it("resolves single runs by id, with or without a group name", async () => {
+    // A Response body can be read once, so every call gets its own.
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => mockResponse(RESOLVED_STATE));
+    const cap = captureConsole();
+    try {
+      expect(await runResolve([...BASE, "--runs", "run_a", "--runs", "run_b,run_c"])).toBe(0);
+      const idsOnly = fetchMock.mock.calls[0]?.[1] as RequestInit;
+      expect(JSON.parse(String(idsOnly.body))).toEqual({ run_ids: ["run_a", "run_b", "run_c"] });
+      expect(stripAnsi(cap.logs.join("\n"))).toContain("Resolved 3 runs.");
+
+      expect(await runResolve([...BASE, "Seat", "occupied", "--runs", "run_a"])).toBe(0);
+      const named = fetchMock.mock.calls[1]?.[1] as RequestInit;
+      expect(JSON.parse(String(named.body))).toEqual({
+        group_name: "Seat occupied",
+        run_ids: ["run_a"],
+      });
+      expect(stripAnsi(cap.logs.join("\n"))).toContain('Resolved 1 run of "Seat occupied".');
+
+      expect(await runResolve([...BASE, "--runs"])).toBe(2);
+    } finally {
+      cap.restore();
+    }
+  });
+
   it("reopens a resolution by id", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(mockResponse(READY_STATE));
     const cap = captureConsole();

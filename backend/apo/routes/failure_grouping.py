@@ -42,6 +42,7 @@ from apo.services.failure_grouping.visibility import (
     current_resolutions,
     reopen_group,
     resolve_group,
+    resolve_runs,
     visible_result,
     window_cutoff,
 )
@@ -170,17 +171,17 @@ async def resolve_failure_group(
     request: Request,
     session: SessionDep,
 ) -> FailureGroupingState:
-    """Resolve a group: its current runs leave the map; zero model calls."""
+    """Resolve a group, or single runs by id: they leave the map; zero model calls."""
     actor = authorize_project_request(request, session, project_id, minimum_role="member")
     # No project lock: a refresh writes only the result columns, never the resolutions.
     settings = get_settings(session, project_id)
+    resolved_by = actor.user_id if actor else None
     try:
-        state = resolve_group(
-            session,
-            project_id,
-            body.group_name,
-            body.run_ids,
-            actor.user_id if actor else None,
+        state = (
+            # Ids alone also reach unmatched runs.
+            resolve_runs(session, project_id, body.run_ids or [], resolved_by)
+            if body.group_name is None
+            else resolve_group(session, project_id, body.group_name, body.run_ids, resolved_by)
         )
     except FailureGroupingError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
