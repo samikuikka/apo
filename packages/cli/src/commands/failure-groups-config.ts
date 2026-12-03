@@ -86,7 +86,10 @@ export async function run(argv: string[]): Promise<number> {
   if (apiKey !== undefined) body.api_key = apiKey;
   if (baseUrl !== undefined) body.base_url = baseUrl.trim();
   if (summaryModel !== undefined) body.summary_model = summaryModel.trim();
-  if (embeddingModel !== undefined) body.embedding_model = embeddingModel.trim();
+  if (embeddingModel !== undefined) {
+    body.embedding_model =
+      embeddingModel.trim().toLowerCase() === "none" ? "" : embeddingModel.trim();
+  }
 
   const path = failureGroupingPath(projectId, "/settings");
   let settings: FailureGroupingSettings;

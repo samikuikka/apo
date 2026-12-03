@@ -2172,8 +2172,8 @@ class FailureGroupingGroup(SQLModel):
 
 class FailureGroupingGroups(SQLModel):
     model: str
-    embedding_model: str
-    threshold: float
+    embedding_model: str  # empty: the summary model grouped the runs
+    threshold: float | None = None
     groups: list[FailureGroupingGroup]
     outliers: list[str]
     outlier_runs: list[FailureGroupingRunSummary] = Field(default_factory=list)

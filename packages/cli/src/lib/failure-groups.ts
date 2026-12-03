@@ -44,7 +44,7 @@ export type FailureGroupingState = {
   result: {
     model: string;
     embedding_model: string;
-    threshold: number;
+    threshold: number | null;
     groups: FailureGroup[];
     outliers: string[];
     outlier_runs?: FailureRunSummary[];
@@ -135,7 +135,7 @@ export function printSettings(settings: FailureGroupingSettings): void {
   console.log(`API key:         ${settings.has_key ? "configured" : "not set"}`);
   console.log(`Base URL:        ${settings.base_url}`);
   console.log(`Summary model:   ${settings.summary_model}`);
-  console.log(`Embedding model: ${settings.embedding_model}`);
+  console.log(`Embedding model: ${settings.embedding_model || "none (the summary model groups runs)"}`);
 }
 
 export function parseSinceFlag(raw: string, nowMs = Date.now()): string | null {
@@ -160,7 +160,7 @@ export function printPreview(preview: FailureGroupingPreview): void {
     `Matched:  ${preview.matched_runs} failed run${preview.matched_runs === 1 ? "" : "s"}${preview.truncated ? ` (capped at ${preview.limit})` : ""}`,
   );
   console.log(`Cached:   ${preview.cached_runs} (0 model calls)`);
-  console.log(`New:      ${preview.uncached_runs} (will call summary + embedding models)`);
+  console.log(`New:      ${preview.uncached_runs} (will call the configured models)`);
   console.log(dim("Dry run: no tokens spent."));
 }
 

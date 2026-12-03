@@ -134,6 +134,23 @@ describe("failure-groups config", () => {
     }
   });
 
+  it("sends an empty embedding model for --embedding-model none", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(mockResponse({ ...SETTINGS_PAYLOAD, embedding_model: "" }));
+    const cap = captureConsole();
+    try {
+      const code = await runConfig([...BASE, "--embedding-model", "none"]);
+      expect(code).toBe(0);
+      const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+      expect(JSON.parse(String(init.body))).toEqual({ embedding_model: "" });
+      const out = stripAnsi(cap.logs.join("\n"));
+      expect(out).toContain("Embedding model: none (the summary model groups runs)");
+    } finally {
+      cap.restore();
+    }
+  });
+
   it("enables grouping using OPENROUTER_API_KEY via --from-env without printing the key", async () => {
     process.env.OPENROUTER_API_KEY = "sk-or-secret-value";
     const fetchMock = vi

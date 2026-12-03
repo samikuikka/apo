@@ -612,7 +612,7 @@ const commands: Record<string, CommandEntry> = {
       ["--model-key <key>", "Model provider API key (prefer --from-env so the key stays out of shell history)"],
       ["--base-url <url>", "OpenAI-compatible base URL (default: https://openrouter.ai/api/v1)"],
       ["--summary-model <id>", "Summary and naming model ID"],
-      ["--embedding-model <id>", "Embedding model ID"],
+      ["--embedding-model <id>", "Embedding model ID, or none to group with the summary model"],
     ],
     examples: [
       "apo failure-groups config",

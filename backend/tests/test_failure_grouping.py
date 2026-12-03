@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import Protocol, cast, final
@@ -237,7 +238,6 @@ class TestSpendContract:
         assert client.put(SETTINGS, json={"base_url": "ftp://example.com"}).status_code == 422
         assert client.put(SETTINGS, json={"base_url": "   "}).status_code == 422
         assert client.put(SETTINGS, json={"summary_model": "   "}).status_code == 422
-        assert client.put(SETTINGS, json={"embedding_model": ""}).status_code == 422
 
         saved = client.put(
             SETTINGS,
@@ -799,3 +799,144 @@ class TestProjectDeletionCleanup:
         assert delete_counts.get("failure_grouping_settings") == 1
         assert session.get(FailureGroupingStateDB, "p1") is None
         assert session.get(FailureGroupingSettingsDB, "p1") is None
+
+
+@final
+class ChatOnlyStub:
+    """A chat-only provider: grouping and matching go through chat, embedding fails."""
+
+    def __init__(self) -> None:
+        self.summaries = StubModels()
+        self.grouping_calls = 0
+        self.assign_calls = 0
+
+    @property
+    def summary_calls(self) -> int:
+        return self.summaries.summary_calls
+
+    @property
+    def naming_calls(self) -> int:
+        return self.summaries.naming_calls
+
+    def chat(
+        self, base_url: str, api_key: str, model: str, system: str, user: str
+    ) -> str:
+        if system == fg.GROUPING_SYSTEM:
+            self.grouping_calls += 1
+            same = [
+                _as_dict(item)["n"]
+                for item in _as_list(loads_json(user))
+                if "never submitted" in str(_as_dict(item)["summary"])
+            ]
+            # A one-run group, an out-of-range number and a repeat are all dropped.
+            return json.dumps(
+                {
+                    "groups": [
+                        {
+                            "name": "Never answers",
+                            "description": "computed but never submitted",
+                            "runs": [*same, same[0], 99],
+                        },
+                        {"name": "Lonely", "description": "one run", "runs": [1]},
+                    ]
+                }
+            )
+        if system == fg.ASSIGN_SYSTEM:
+            self.assign_calls += 1
+            matched = "never submitted" in str(_as_dict(loads_json(user))["run"])
+            return '{"group": 1}' if matched else '{"group": null}'
+        return self.summaries.chat(base_url, api_key, model, system, user)
+
+    def embed(
+        self, base_url: str, api_key: str, model: str, texts: list[str]
+    ) -> list[list[float]]:
+        _ = (base_url, api_key, model, texts)
+        raise AssertionError("chat-only grouping must not call the embedding endpoint")
+
+
+def _enable_chat_only(client: TestClient) -> None:
+    response = client.put(
+        SETTINGS,
+        json={
+            "api_key": "sk-test",
+            "enabled": True,
+            "base_url": "http://stub/",
+            "embedding_model": "",
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert _json_dict(response)["embedding_model"] == ""
+
+
+class TestChatOnlyGrouping:
+    def test_refresh_groups_and_names_in_one_call_without_embeddings(
+        self,
+        monkeypatch: MonkeyPatchLike,
+        make_authed_client: MakeAuthedClient,
+        session: Session,
+    ) -> None:
+        _seed(session)
+        _seed_runs(session, completed_at=NOW - timedelta(hours=2))
+        stub = ChatOnlyStub()
+        monkeypatch.setattr(fg, "_chat", stub.chat)
+        monkeypatch.setattr(fg, "_embed", stub.embed)
+        _point_background_task_at_test_db(monkeypatch)
+        authed = make_authed_client("u1", session)
+        _enable_chat_only(authed)
+
+        # An explicit scope reaches the runs that finished before enabling.
+        assert authed.post(REFRESH, json={"last": 10}).status_code == 202
+        result = _as_dict(_json_dict(authed.get(STATE))["result"])
+        groups = _as_list(result["groups"])
+        assert [_as_dict(group)["name"] for group in groups] == ["Never answers"]
+        assert {_as_dict(run)["run_id"] for run in _as_list(_as_dict(groups[0])["runs"])} == {
+            "r-a1",
+            "r-a2",
+        }
+        assert set(_as_list(result["outliers"])) == {"r-b1", "r-b2"}
+        assert result["embedding_model"] == ""
+        assert result["threshold"] is None
+        assert (stub.grouping_calls, stub.naming_calls, stub.summary_calls) == (1, 0, 3)
+
+        # Summaries are cached, so the preview counts every run as cached.
+        preview = _json_dict(authed.post(PREVIEW, json={"last": 10}))
+        assert (preview["cached_runs"], preview["uncached_runs"]) == (4, 0)
+
+    def test_new_run_is_matched_by_name_in_one_call(
+        self,
+        monkeypatch: MonkeyPatchLike,
+        make_authed_client: MakeAuthedClient,
+        session: Session,
+    ) -> None:
+        _seed(session)
+        _seed_runs(session, completed_at=NOW - timedelta(hours=2))
+        stub = ChatOnlyStub()
+        monkeypatch.setattr(fg, "_chat", stub.chat)
+        monkeypatch.setattr(fg, "_embed", stub.embed)
+        _point_background_task_at_test_db(monkeypatch)
+        authed = make_authed_client("u1", session)
+        _enable_chat_only(authed)
+        assert authed.post(REFRESH, json={"last": 10}).status_code == 202
+
+        later = datetime.now(timezone.utc) + timedelta(seconds=5)
+        _seed_failed_run(
+            session,
+            "r-match",
+            completed_at=later,
+            failed_checks=[{"name": "final-answer", "reasoning": "no final answer submitted"}],
+        )
+        _seed_failed_run(
+            session,
+            "r-new",
+            completed_at=later,
+            failed_checks=[{"name": "totals", "reasoning": "totals miscalculated"}],
+        )
+        _ = fg.ingest_failed_run(session, "p1", "r-match", chat=stub.chat, embed=stub.embed)
+        _ = fg.ingest_failed_run(session, "p1", "r-new", chat=stub.chat, embed=stub.embed)
+
+        result = _as_dict(_json_dict(authed.get(STATE))["result"])
+        groups = _as_list(result["groups"])
+        runs = _as_list(_as_dict(groups[0])["runs"])
+        assert {_as_dict(run)["run_id"] for run in runs} == {"r-a1", "r-a2", "r-match"}
+        assert "r-new" in _as_list(result["outliers"])
+        assert (stub.assign_calls, stub.grouping_calls) == (2, 1)

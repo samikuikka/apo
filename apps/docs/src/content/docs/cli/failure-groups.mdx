@@ -51,7 +51,7 @@ With no write flag, `config` only prints the current settings.
 | `--model-key <key>` | Pass the key directly. Prefer `--from-env`, which keeps it out of the shell history. |
 | `--base-url <url>` | Any OpenAI-compatible endpoint. Default `https://openrouter.ai/api/v1`. |
 | `--summary-model <id>` | Summarizes each run and names each group. Default `deepseek/deepseek-v4.1-flash`. |
-| `--embedding-model <id>` | Turns summaries into vectors. Default `openai/text-embedding-3-small`. |
+| `--embedding-model <id>` | Turns summaries into vectors. Default `openai/text-embedding-3-small`. `none` leaves it empty, and the summary model groups the runs itself (for a provider with no embeddings, such as Anthropic). |
 
 ## Refresh
 
