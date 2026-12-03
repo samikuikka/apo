@@ -4861,7 +4861,18 @@ def _migrate_to_v73() -> None:
         )
 
 
-LATEST_SCHEMA_VERSION = 73
+def _migrate_to_v74() -> None:
+    """Failure groups: a per-project run window and resolved groups."""
+    with engine.begin() as conn:
+        _add_column_if_missing(
+            conn, "failure_grouping_settings", "window_days", "INTEGER DEFAULT 30"
+        )
+        _add_column_if_missing(
+            conn, "failure_grouping_state", "resolutions_json", "JSON NOT NULL DEFAULT '[]'"
+        )
+
+
+LATEST_SCHEMA_VERSION = 74
 
 _SCHEMA_MIGRATIONS: dict[int, Callable[[], None]] = {
     1: _migrate_to_baseline,
@@ -4937,6 +4948,7 @@ _SCHEMA_MIGRATIONS: dict[int, Callable[[], None]] = {
     71: _migrate_to_v71,
     72: _migrate_to_v72,
     73: _migrate_to_v73,
+    74: _migrate_to_v74,
 }
 
 

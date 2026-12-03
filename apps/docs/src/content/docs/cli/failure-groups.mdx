@@ -5,19 +5,21 @@ description: "Turn failure grouping on with your model key, backfill older runs 
 
 import TerminalDemo from '../../../components/demos/TerminalDemo.astro';
 
-The three commands behind [Failure Groups](/concepts/failure-groups/). They never prompt, each accepts `--json`, and none of them spends tokens without saying so, so a coding agent can drive the whole flow.
+The commands behind [Failure Groups](/concepts/failure-groups/). They never prompt, each accepts `--json`, and none of them spends tokens without saying so, so a coding agent can drive the whole flow.
 
 ## Synopsis
 
 ```bash
 apo failure-groups config [--enable | --disable] [--from-env | --key-env <var> | --model-key <key>]
-  [--base-url <url>] [--summary-model <id>] [--embedding-model <id>]
+  [--base-url <url>] [--summary-model <id>] [--embedding-model <id>] [--window-days <n>]
 apo failure-groups refresh [--last <n> | --since <when> | --batch <id> | --runs <id,…>]
   [--limit <n>] [--dry-run] [--wait]
 apo failure-groups show
+apo failure-groups resolve "<group name>"
+apo failure-groups reopen <resolution id>
 ```
 
-All three act on the saved project, or on `--project <id>`.
+All of them act on the saved project, or on `--project <id>`.
 
 ## Turn grouping on
 
@@ -52,6 +54,7 @@ With no write flag, `config` only prints the current settings.
 | `--base-url <url>` | Any OpenAI-compatible endpoint. Default `https://openrouter.ai/api/v1`. |
 | `--summary-model <id>` | Summarizes each run and names each group. Default `deepseek/deepseek-v4.1-flash`. |
 | `--embedding-model <id>` | Turns summaries into vectors. Default `openai/text-embedding-3-small`. `none` leaves it empty, and the summary model groups the runs itself (for a provider with no embeddings, such as Anthropic). |
+| `--window-days <n>` | Leave runs older than n days out of the groups, the counts, and every refresh. Default 30; `0` keeps every run. |
 
 ## Refresh
 
@@ -128,7 +131,16 @@ When you pass several scope flags, all of them apply.
 | `failed_check_count`, `total_check_count` | The run's test breakdown. |
 | `configured_model` | The model the run was configured with. |
 
-`outliers` lists the run ids of unmatched runs, and `outlier_runs` carries their run summaries. `config --json` and `refresh --json` print the settings and the state in these same shapes.
+`outliers` lists the run ids of unmatched runs, and `outlier_runs` carries their run summaries. Runs older than the window and runs of resolved groups are left out. A group that failed again after it was resolved carries `resolved_at`, and `resolutions` lists every resolution (`id`, `name`, `run_count`, `resolved_at`). `config --json` and `refresh --json` print the settings and the state in these same shapes.
+
+## Resolve and reopen
+
+`resolve` takes a group's name as `show` prints it and takes its current runs off the map. They stay off across refreshes; a new failure of the same kind brings the group back with only the new runs, marked as failed again. `reopen` undoes a resolution by the id `show` lists. Neither calls a model.
+
+```bash
+apo failure-groups resolve "Shared pool seat occupied by another run"
+apo failure-groups reopen res_0a1b2c3d4e5f
+```
 
 ## Exit codes
 
@@ -136,7 +148,7 @@ When you pass several scope flags, all of them apply.
 |---|---|
 | `0` | The command did its job. |
 | `1` | No saved project and no `--project`; `--key-env` names a variable that is not set; `refresh --wait` timed out while the refresh was still running; or the latest refresh ended in an error (`show`, `refresh --wait`). |
-| `2` | Usage error (`--enable` together with `--disable`, conflicting key flags, a missing flag value, or a bad `--since` or `--last` value), or the backend refused the call: 422 when grouping is off or has no key, 409 when a refresh is already running. |
+| `2` | Usage error (`--enable` together with `--disable`, conflicting key flags, a missing flag value, a bad `--since`, `--last` or `--window-days` value, or no group name or resolution id), or the backend refused the call: 422 when grouping is off or has no key, 409 when a refresh is already running, 404 when `resolve` names no group with open runs or `reopen` names no resolution. |
 
 ## See also
 

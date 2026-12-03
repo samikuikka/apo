@@ -301,6 +301,9 @@ def test_non_member_denied_all_failure_grouping_routes(
     assert outsider.post(PREVIEW, json={"last": 10}).status_code == 403
     assert outsider.post(REFRESH, json={"last": 10}).status_code == 403
     assert outsider.get(STATE).status_code == 403
+    resolutions = "/v1/projects/p1/failure-grouping/resolutions"
+    assert outsider.post(resolutions, json={"group_name": "x"}).status_code == 403
+    assert outsider.delete(f"{resolutions}/res_x").status_code == 403
 
 
 class TestRefresh:
@@ -940,3 +943,122 @@ class TestChatOnlyGrouping:
         assert {_as_dict(run)["run_id"] for run in runs} == {"r-a1", "r-a2", "r-match"}
         assert "r-new" in _as_list(result["outliers"])
         assert (stub.assign_calls, stub.grouping_calls) == (2, 1)
+
+
+RESOLUTIONS = "/v1/projects/p1/failure-grouping/resolutions"
+
+
+def _group_names(state: dict[str, object]) -> list[str]:
+    result = _as_dict(state["result"])
+    return [str(_as_dict(group)["name"]) for group in _as_list(result["groups"])]
+
+
+class TestResolveAndWindow:
+    def test_resolving_a_group_hides_its_runs_until_it_fails_again(
+        self,
+        monkeypatch: MonkeyPatchLike,
+        make_authed_client: MakeAuthedClient,
+        session: Session,
+    ) -> None:
+        _seed(session)
+        _seed_runs(session, completed_at=NOW - timedelta(hours=2))
+        stub = ChatOnlyStub()
+        monkeypatch.setattr(fg, "_chat", stub.chat)
+        monkeypatch.setattr(fg, "_embed", stub.embed)
+        _point_background_task_at_test_db(monkeypatch)
+        authed = make_authed_client("u1", session)
+        _enable_chat_only(authed)
+        assert authed.post(REFRESH, json={"last": 10}).status_code == 202
+
+        resolved = authed.post(RESOLUTIONS, json={"group_name": "Never answers"})
+        assert resolved.status_code == 200, resolved.text
+        body = _json_dict(resolved)
+        assert _group_names(body) == []
+        resolution = _as_dict(_as_list(body["resolutions"])[0])
+        assert (resolution["name"], resolution["run_count"]) == ("Never answers", 2)
+        # Resolving again finds no open runs; an unknown group is a 404 too.
+        assert authed.post(RESOLUTIONS, json={"group_name": "Never answers"}).status_code == 404
+        assert authed.post(RESOLUTIONS, json={"group_name": "Nope"}).status_code == 404
+
+        # A new failure of the same kind brings the group back with only the new run.
+        _seed_failed_run(
+            session,
+            "r-again",
+            completed_at=datetime.now(timezone.utc) + timedelta(seconds=5),
+            failed_checks=[{"name": "final-answer", "reasoning": "no final answer submitted"}],
+        )
+        _ = fg.ingest_failed_run(session, "p1", "r-again", chat=stub.chat, embed=stub.embed)
+        group = _as_dict(_as_list(_as_dict(_json_dict(authed.get(STATE))["result"])["groups"])[0])
+        assert [_as_dict(run)["run_id"] for run in _as_list(group["runs"])] == ["r-again"]
+        assert group["resolved_at"] == resolution["resolved_at"]
+
+        # Reopening puts the resolved runs back.
+        reopened = authed.delete(f"{RESOLUTIONS}/{resolution['id']}")
+        assert reopened.status_code == 200, reopened.text
+        runs = _as_list(_as_dict(_as_list(_as_dict(_json_dict(reopened)["result"])["groups"])[0])["runs"])
+        assert {_as_dict(run)["run_id"] for run in runs} == {"r-a1", "r-a2", "r-again"}
+        assert _json_dict(reopened)["resolutions"] == []
+        assert authed.delete(f"{RESOLUTIONS}/{resolution['id']}").status_code == 404
+
+    def test_runs_older_than_the_window_leave_the_map_and_the_grouping(
+        self,
+        monkeypatch: MonkeyPatchLike,
+        make_authed_client: MakeAuthedClient,
+        session: Session,
+    ) -> None:
+        _seed(session)
+        _seed_runs(session, completed_at=NOW - timedelta(days=10))
+        stub = ChatOnlyStub()
+        monkeypatch.setattr(fg, "_chat", stub.chat)
+        monkeypatch.setattr(fg, "_embed", stub.embed)
+        _point_background_task_at_test_db(monkeypatch)
+        authed = make_authed_client("u1", session)
+        _enable_chat_only(authed)
+        assert _json_dict(authed.get(SETTINGS))["window_days"] == 30
+        assert authed.post(REFRESH, json={"last": 10}).status_code == 202
+        assert _group_names(_json_dict(authed.get(STATE))) == ["Never answers"]
+
+        # Narrowing the window hides the stored runs at once and keeps a refresh from reaching them.
+        saved = authed.put(SETTINGS, json={"window_days": 7})
+        assert _json_dict(saved)["window_days"] == 7
+        state = _json_dict(authed.get(STATE))
+        assert _group_names(state) == []
+        assert _as_list(_as_dict(state["result"])["outliers"]) == []
+        preview = _json_dict(authed.post(PREVIEW, json={"last": 10}))
+        assert preview["matched_runs"] == 0
+        assert "within the last 7 days" in str(preview["scope"])
+
+        # 0 keeps every run.
+        assert _json_dict(authed.put(SETTINGS, json={"window_days": 0}))["window_days"] is None
+        assert _group_names(_json_dict(authed.get(STATE))) == ["Never answers"]
+
+    def test_ingest_drops_runs_older_than_the_window_from_storage(
+        self,
+        monkeypatch: MonkeyPatchLike,
+        make_authed_client: MakeAuthedClient,
+        session: Session,
+    ) -> None:
+        _seed(session)
+        _seed_runs(session, completed_at=NOW - timedelta(days=10))
+        stub = ChatOnlyStub()
+        monkeypatch.setattr(fg, "_chat", stub.chat)
+        monkeypatch.setattr(fg, "_embed", stub.embed)
+        _point_background_task_at_test_db(monkeypatch)
+        authed = make_authed_client("u1", session)
+        _enable_chat_only(authed)
+        assert authed.post(REFRESH, json={"last": 10}).status_code == 202
+        assert authed.put(SETTINGS, json={"window_days": 7}).status_code == 200
+
+        _seed_failed_run(
+            session,
+            "r-new",
+            completed_at=datetime.now(timezone.utc) + timedelta(seconds=5),
+            failed_checks=[{"name": "totals", "reasoning": "totals miscalculated"}],
+        )
+        _ = fg.ingest_failed_run(session, "p1", "r-new", chat=stub.chat, embed=stub.embed)
+        state = session.get(FailureGroupingStateDB, "p1")
+        assert state is not None
+        session.refresh(state)
+        stored = state.groups_json
+        assert _as_list(stored["groups"]) == []
+        assert _as_list(stored["outliers"]) == ["r-new"]

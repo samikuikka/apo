@@ -613,6 +613,7 @@ const commands: Record<string, CommandEntry> = {
       ["--base-url <url>", "OpenAI-compatible base URL (default: https://openrouter.ai/api/v1)"],
       ["--summary-model <id>", "Summary and naming model ID"],
       ["--embedding-model <id>", "Embedding model ID, or none to group with the summary model"],
+      ["--window-days <n>", "Leave runs older than N days out of the groups (0 keeps every run; default 30)"],
     ],
     examples: [
       "apo failure-groups config",
@@ -651,6 +652,20 @@ const commands: Record<string, CommandEntry> = {
       "apo failure-groups show --json",
     ],
     note: "Requires backend auth. Supports --json.",
+  },
+  "failure-groups resolve": {
+    handler: loadCommand("failure-groups-resolve"),
+    help: "Resolve a failure group: its current runs leave the groups until it fails again",
+    examples: [
+      'apo failure-groups resolve "Shared pool seat occupied by another run"',
+    ],
+    note: "Takes the group's name as 'apo failure-groups show' prints it. A new failure of the same kind brings the group back, marked as failed again. Zero model calls. Supports --json.",
+  },
+  "failure-groups reopen": {
+    handler: loadCommand("failure-groups-reopen"),
+    help: "Undo a resolution, putting its runs back in the groups",
+    examples: ["apo failure-groups reopen res_0a1b2c3d4e5f"],
+    note: "Resolution ids are listed by 'apo failure-groups show'. Supports --json.",
   },
 };
 

@@ -17,10 +17,12 @@ from apo.models.schemas import (
     FailureGroupingGroup,
     FailureGroupingGroups,
     FailureGroupingPreview,
+    FailureGroupingResolution,
     FailureGroupingRunSummary,
     FailureGroupingSettings,
     FailureGroupingState,
     RefreshFailureGroupingRequest,
+    ResolveFailureGroupRequest,
     UpdateFailureGroupingSettingsRequest,
 )
 from apo.services.failure_grouping import (
@@ -36,6 +38,13 @@ from apo.services.failure_grouping import (
     update_settings,
 )
 from apo.services.failure_grouping.types import as_dict, as_list
+from apo.services.failure_grouping.visibility import (
+    reopen_group,
+    resolutions,
+    resolve_group,
+    visible_result,
+    window_cutoff,
+)
 from apo.services.project_memberships import authorize_project_request
 
 logger = logging.getLogger(__name__)
@@ -82,6 +91,7 @@ async def put_failure_grouping_settings(
             api_key=body.api_key,
             summary_model=body.summary_model,
             embedding_model=body.embedding_model,
+            window_days=body.window_days,
             updated_by_user_id=actor.user_id if actor else None,
         )
     except FailureGroupingError as exc:
@@ -131,7 +141,7 @@ async def refresh_failure_grouping(
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
 
     background_tasks.add_task(_run_refresh, project_id, _scope_from_request(body))
-    return _state_payload(state)
+    return _state_payload(state, settings)
 
 
 @router.get(
@@ -142,9 +152,56 @@ async def get_failure_grouping(
     request: Request,
     session: SessionDep,
 ) -> FailureGroupingState:
-    """Read current grouping status plus the latest stored modes and outliers."""
+    """Read current grouping status plus the latest stored modes and outliers.
+
+    Runs older than the project's window and runs of resolved groups are left out.
+    """
     _ = authorize_project_request(request, session, project_id, minimum_role="viewer")
-    return _state_payload(get_state(session, project_id))
+    return _state_payload(get_state(session, project_id), get_settings(session, project_id))
+
+
+@router.post(
+    "/projects/{project_id}/failure-grouping/resolutions",
+    response_model=FailureGroupingState,
+)
+async def resolve_failure_group(
+    project_id: str,
+    body: ResolveFailureGroupRequest,
+    request: Request,
+    session: SessionDep,
+) -> FailureGroupingState:
+    """Resolve a group: its current runs leave the map; zero model calls."""
+    actor = authorize_project_request(request, session, project_id, minimum_role="member")
+    # No project lock: a refresh writes only the result columns, never the resolutions.
+    try:
+        state = resolve_group(
+            session,
+            get_state(session, project_id),
+            body.group_name,
+            actor.user_id if actor else None,
+        )
+    except FailureGroupingError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return _state_payload(state, get_settings(session, project_id))
+
+
+@router.delete(
+    "/projects/{project_id}/failure-grouping/resolutions/{resolution_id}",
+    response_model=FailureGroupingState,
+)
+async def reopen_failure_group(
+    project_id: str,
+    resolution_id: str,
+    request: Request,
+    session: SessionDep,
+) -> FailureGroupingState:
+    """Undo a resolution: its runs return to the map."""
+    _ = authorize_project_request(request, session, project_id, minimum_role="member")
+    try:
+        state = reopen_group(session, get_state(session, project_id), resolution_id)
+    except FailureGroupingError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return _state_payload(state, get_settings(session, project_id))
 
 
 def _run_refresh(project_id: str, scope: RefreshScope | None = None) -> None:
@@ -181,6 +238,7 @@ def _settings_payload(settings: FailureGroupingSettingsDB) -> FailureGroupingSet
         base_url=settings.base_url,
         summary_model=settings.summary_model,
         embedding_model=settings.embedding_model,
+        window_days=settings.window_days,
         has_key=bool(settings.api_key),
     )
 
@@ -197,20 +255,45 @@ def _scope_from_request(body: RefreshFailureGroupingRequest | None) -> RefreshSc
     )
 
 
-def _state_payload(state: FailureGroupingStateDB) -> FailureGroupingState:
+def _state_payload(
+    state: FailureGroupingStateDB, settings: FailureGroupingSettingsDB
+) -> FailureGroupingState:
+    resolved = resolutions(state)
     return FailureGroupingState(
         project=state.project,
         status=state.status,
         error=state.error,
         refreshed_at=state.refreshed_at.isoformat() if state.refreshed_at else None,
-        result=_result_payload(state),
+        result=_result_payload(state, settings, resolved),
+        resolutions=[
+            parsed for item in reversed(resolved) if (parsed := _parse_resolution(item))
+        ],
     )
 
 
-def _result_payload(state: FailureGroupingStateDB) -> FailureGroupingGroups | None:
-    raw = state.groups_json or {}
-    if not raw:
+def _parse_resolution(item: dict[str, object]) -> FailureGroupingResolution | None:
+    resolution_id, resolved_at = item.get("id"), item.get("resolved_at")
+    if not isinstance(resolution_id, str) or not isinstance(resolved_at, str):
         return None
+    return FailureGroupingResolution(
+        id=resolution_id,
+        name=str(item.get("name", "")),
+        description=str(item.get("description", "")),
+        run_count=len(as_list(item.get("run_ids")) or []),
+        resolved_at=resolved_at,
+        resolved_by=_opt_str(item.get("resolved_by")),
+    )
+
+
+def _result_payload(
+    state: FailureGroupingStateDB,
+    settings: FailureGroupingSettingsDB,
+    resolved: list[dict[str, object]],
+) -> FailureGroupingGroups | None:
+    stored = state.groups_json or {}
+    if not stored:
+        return None
+    raw = visible_result(stored, window_cutoff(settings), resolved)
     raw_threshold = raw.get("threshold")
     threshold = (
         float(raw_threshold)
@@ -262,6 +345,7 @@ def _parse_group(raw: object) -> FailureGroupingGroup | None:
         description=str(obj.get("description", "")),
         size=size,
         runs=runs,
+        resolved_at=_opt_str(obj.get("resolved_at")),
     )
 
 

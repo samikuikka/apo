@@ -7,6 +7,8 @@ export interface FailureGroupingSettings {
   base_url: string;
   summary_model: string;
   embedding_model: string;
+  /** Runs older than this many days leave the map; null keeps every run. */
+  window_days: number | null;
   has_key: boolean;
 }
 
@@ -17,6 +19,8 @@ export interface UpdateFailureGroupingSettingsRequest {
   api_key?: string;
   summary_model?: string;
   embedding_model?: string;
+  /** 0 keeps every run. */
+  window_days?: number;
 }
 
 export interface FailureRunSummary {
@@ -36,6 +40,8 @@ export interface FailureGroup {
   description: string;
   size: number;
   runs: FailureRunSummary[];
+  /** Set when the group failed again after it was resolved. */
+  resolved_at?: string | null;
 }
 
 export interface FailureGroupingResult {
@@ -53,6 +59,16 @@ export interface FailureGroupingState {
   error: string | null;
   refreshed_at: string | null;
   result: FailureGroupingResult | null;
+  resolutions?: FailureGroupResolution[];
+}
+
+export interface FailureGroupResolution {
+  id: string;
+  name: string;
+  description: string;
+  run_count: number;
+  resolved_at: string;
+  resolved_by: string | null;
 }
 
 const base = (projectId: string) =>
@@ -72,3 +88,17 @@ export const refreshFailureGrouping = (projectId: string): Promise<FailureGroupi
 
 export const getFailureGroupingState = (projectId: string): Promise<FailureGroupingState> =>
   apiClient(base(projectId));
+
+export const resolveFailureGroup = (
+  projectId: string,
+  groupName: string,
+): Promise<FailureGroupingState> =>
+  apiClient(`${base(projectId)}/resolutions`, { method: "POST", body: { group_name: groupName } });
+
+export const reopenFailureGroup = (
+  projectId: string,
+  resolutionId: string,
+): Promise<FailureGroupingState> =>
+  apiClient(`${base(projectId)}/resolutions/${encodeURIComponent(resolutionId)}`, {
+    method: "DELETE",
+  });

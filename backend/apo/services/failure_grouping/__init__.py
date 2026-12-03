@@ -43,6 +43,7 @@ from .clustering import (
     group_with_chat,
 )
 from .evidence import evidence_for_run_id, gather_evidence, run_payload
+from .visibility import prune_old_runs, window_cutoff
 from .types import (
     ASSIGN_SYSTEM,
     AUTO_RECLUSTER_UNMATCHED_THRESHOLD,
@@ -127,6 +128,7 @@ def update_settings(
     api_key: str | None = None,
     summary_model: str | None = None,
     embedding_model: str | None = None,
+    window_days: int | None = None,
     updated_by_user_id: str | None = None,
 ) -> FailureGroupingSettingsDB:
     settings = session.get(FailureGroupingSettingsDB, project)
@@ -147,6 +149,9 @@ def update_settings(
     if embedding_model is not None:
         # Empty is a real choice: the summary model then groups the runs itself.
         settings.embedding_model = embedding_model.strip()
+    if window_days is not None:
+        # 0 keeps every run.
+        settings.window_days = window_days or None
     if enabled is not None:
         settings.enabled = enabled
     if settings.enabled and not settings.api_key:
@@ -231,7 +236,7 @@ def preview_refresh(
         "uncached_runs": uncached_runs,
         "limit": effective_scope.effective_limit(),
         "truncated": truncated,
-        "scope": effective_scope.describe(settings.enabled_at),
+        "scope": effective_scope.describe(settings.enabled_at, settings.window_days),
     }
 
 
@@ -391,7 +396,7 @@ def refresh_groups(
     logger.info(
         "Failure grouping refreshed for %s (%s): %d groups, %d outliers",
         project,
-        effective_scope.describe(settings.enabled_at),
+        effective_scope.describe(settings.enabled_at, settings.window_days),
         len(groups),
         len(outliers),
     )
@@ -424,9 +429,9 @@ def ingest_failed_run(
     if evidence is None:
         return None
 
-    if settings.enabled_at is not None:
-        run_ts = evidence.run.completed_at or evidence.run.started_at
-        if run_ts is not None and as_utc(run_ts) < as_utc(settings.enabled_at):
+    run_ts = evidence.run.completed_at or evidence.run.started_at
+    for floor in (settings.enabled_at, window_cutoff(settings)):
+        if floor is not None and run_ts is not None and as_utc(run_ts) < as_utc(floor):
             return None
 
     state = get_state(session, project)
@@ -539,6 +544,7 @@ def ingest_failed_run(
     }
     if threshold is not None:
         updated_result["threshold"] = threshold
+    updated_result = prune_old_runs(updated_result, window_cutoff(settings))
     state = _persist_state(session, state, updated_result, cache)
 
     if best_index is None and unmatched_since_recluster >= recluster_threshold:

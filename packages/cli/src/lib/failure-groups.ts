@@ -9,6 +9,7 @@ export type FailureGroupingSettings = {
   base_url: string;
   summary_model: string;
   embedding_model: string;
+  window_days?: number | null;
   has_key: boolean;
 };
 
@@ -34,6 +35,14 @@ export type FailureGroup = {
   description: string;
   size: number;
   runs: FailureRunSummary[];
+  resolved_at?: string | null;
+};
+
+export type FailureGroupResolution = {
+  id: string;
+  name: string;
+  run_count: number;
+  resolved_at: string;
 };
 
 export type FailureGroupingState = {
@@ -49,6 +58,7 @@ export type FailureGroupingState = {
     outliers: string[];
     outlier_runs?: FailureRunSummary[];
   } | null;
+  resolutions?: FailureGroupResolution[];
 };
 
 const ISO_DATE_PATTERN =
@@ -136,6 +146,7 @@ export function printSettings(settings: FailureGroupingSettings): void {
   console.log(`Base URL:        ${settings.base_url}`);
   console.log(`Summary model:   ${settings.summary_model}`);
   console.log(`Embedding model: ${settings.embedding_model || "none (the summary model groups runs)"}`);
+  console.log(`Window:          ${settings.window_days ? `last ${settings.window_days} days` : "every run"}`);
 }
 
 export function parseSinceFlag(raw: string, nowMs = Date.now()): string | null {
@@ -181,6 +192,7 @@ export function printGroupingState(state: FailureGroupingState): void {
   const result = state.result;
   if (!result || result.groups.length === 0) {
     console.log(dim("Ready, but no failure groups matched (too few failed runs)."));
+    printResolutions(state.resolutions ?? []);
     return;
   }
 
@@ -188,7 +200,7 @@ export function printGroupingState(state: FailureGroupingState): void {
     result.groups.reduce((sum, group) => sum + group.size, 0) +
     result.outliers.length;
   const rows = result.groups.map((group) => [
-    group.name,
+    group.resolved_at ? `${group.name} (failed again since resolved)` : group.name,
     String(group.size),
     total > 0 ? `${Math.round((group.size / total) * 100)}%` : "0%",
     group.description,
@@ -204,4 +216,17 @@ export function printGroupingState(state: FailureGroupingState): void {
         (state.refreshed_at ? ` (refreshed ${state.refreshed_at})` : ""),
     ),
   );
+  printResolutions(state.resolutions ?? []);
+}
+
+function printResolutions(resolutions: FailureGroupResolution[]): void {
+  if (resolutions.length === 0) return;
+  console.log("");
+  console.log(
+    formatTable(
+      ["Resolved", "Runs", "When", "Id"],
+      resolutions.map((item) => [item.name, String(item.run_count), item.resolved_at, item.id]),
+    ),
+  );
+  console.log(dim("Reopen one with 'apo failure-groups reopen <id>'."));
 }
