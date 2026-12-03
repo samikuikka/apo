@@ -76,7 +76,10 @@ export default function SettingsDialog({
         base_url: trimmedBaseUrl,
         ...(trimmedKey ? { api_key: trimmedKey } : {}),
         ...(trimmedSummary ? { summary_model: trimmedSummary } : {}),
-        ...(trimmedEmbedding ? { embedding_model: trimmedEmbedding } : {}),
+        // Empty is a choice (group with the summary model), so send any change.
+        ...(trimmedEmbedding !== (settings?.embedding_model ?? "")
+          ? { embedding_model: trimmedEmbedding }
+          : {}),
       });
       onSaved(next);
       setOpen(false);
@@ -98,7 +101,7 @@ export default function SettingsDialog({
         <DialogHeader>
           <DialogTitle>Model Connection</DialogTitle>
           <DialogDescription>
-            Per project. Summarize, embed, and name calls bill to this key.
+            Per project. Every model call bills to this key.
             Only new failed runs are grouped automatically; old runs need an
             explicit backfill.
           </DialogDescription>
@@ -149,9 +152,13 @@ export default function SettingsDialog({
               id="fg-embedding-model"
               value={embeddingModel}
               onChange={(event) => setEmbeddingModel(event.target.value)}
-              placeholder={settings?.embedding_model}
+              placeholder="none"
               className="h-8 font-mono text-xs"
             />
+            <p className="text-xs text-muted-foreground">
+              Leave empty for a provider without embeddings, such as Anthropic: the
+              summary model then groups the runs itself.
+            </p>
           </div>
           {error ? <p className="text-xs text-destructive">{error}</p> : null}
           <Button variant="default" type="button" onClick={save} disabled={saving}>

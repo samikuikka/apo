@@ -36,6 +36,8 @@ apo never clusters raw runs. Each failed run is first reduced to one sentence of
 | **Cluster** | Runs with similar vectors land in one group. A run unlike any other stays **unmatched** | none |
 | **Name** | Each group gets a 2 to 7 word name and a one sentence description, chosen to tell it apart from its neighbors | 1 per group |
 
+With no embedding model set, for a provider that only has chat (Anthropic, for one), the summary model does the Embed and Cluster steps itself: one call groups and names the runs, and each new failed run is matched to a group by name in one call.
+
 The evidence is the failed [tests](/concepts/tests/) and their reasoning, the tool call sequence and final reply from the [trace](/concepts/traces/), and the run's error message.
 
 ```text
@@ -51,7 +53,7 @@ The summary strips instance details (ids, file names, numbers, dates) on purpose
 Grouping calls a model, so it bills someone. That someone is you, with your own key, and every bill traces back to a deliberate act:
 
 - **Off by default.** Nothing runs until a project member stores a key and turns grouping on.
-- **Your key and your models.** Each project configures an OpenAI-compatible base URL, an API key, a summary model, and an embedding model. Every call bills to that key. The key is write-only: the API only reports whether one is stored.
+- **Your key and your models.** Each project configures an OpenAI-compatible base URL, an API key, a summary model, and an embedding model. Every call bills to that key. Leave the embedding model empty when the provider has no embeddings: an Anthropic base URL with a Claude chat model runs grouping on an Anthropic key alone. The key is write-only: the API only reports whether one is stored.
 - **New runs are grouped on their own.** From the moment grouping is turned on, each new failed run is summarized and matched in the background. Matching is a vector comparison, so a run that fits a known mode costs one summary and one embedding, nothing more.
 - **Old runs are never touched on their own.** Runs that failed before you turned grouping on are skipped, so switching it on never runs a model over a million old failures. Backfill them yourself, with an explicit scope.
 - **Unchanged runs are never billed twice.** Summaries and embeddings are cached by the content of the run's evidence.
@@ -59,9 +61,9 @@ Grouping calls a model, so it bills someone. That someone is you, with your own 
 | Event | Model calls |
 |---|---|
 | Turning grouping on | none |
-| A new failed run finishes | 1 summary, 1 embedding |
-| 5 new unmatched runs arrive | a re-cluster of the runs since enabling: 1 naming call per group, no new summaries |
-| **Refresh Groups** in the dashboard | summaries only for runs not yet cached, plus 1 naming call per group |
+| A new failed run finishes | 1 summary, 1 embedding (with no embedding model: 1 summary, 1 matching call) |
+| 5 new unmatched runs arrive | a re-cluster of the runs since enabling: 1 naming call per group (with no embedding model: 1 grouping call), no new summaries |
+| **Refresh Groups** in the dashboard | summaries only for runs not yet cached, plus 1 naming call per group (with no embedding model: 1 grouping call) |
 | `apo failure-groups refresh` | the same, over the runs in its scope |
 | `apo failure-groups refresh --dry-run` | none |
 

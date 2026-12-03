@@ -11,13 +11,16 @@ Two paths share one summary+embedding cache:
   always bounded by ``limit`` (default 200). With no backfill flags, refreshes
   only runs from ``enabled_at`` onward.
 
+With an empty ``embedding_model`` (a provider with chat only, such as
+Anthropic), the summary model also clusters and names the runs in one call,
+and matches each new run to a group by name in one call.
+
 Spend rules: nothing runs while settings are disabled or keyless, and cached
 behavior-input hashes for the active models are never re-billed.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
 from datetime import datetime, timezone
@@ -32,14 +35,22 @@ from apo.models.schemas import JsonValue
 from .client import chat_completion as _chat
 from .client import embed_texts as _embed
 from .client import validate_base_url
-from .clustering import cluster_vectors, cosine, group_centroid, name_cluster
+from .clustering import (
+    assign_with_chat,
+    cosine,
+    embedding_clusters,
+    group_centroid,
+    group_with_chat,
+)
 from .evidence import evidence_for_run_id, gather_evidence, run_payload
 from .types import (
+    ASSIGN_SYSTEM,
     AUTO_RECLUSTER_UNMATCHED_THRESHOLD,
     DEFAULT_BASE_URL,
     DEFAULT_EMBEDDING_MODEL,
     DEFAULT_REFRESH_LIMIT,
     DEFAULT_SUMMARY_MODEL,
+    GROUPING_SYSTEM,
     MAX_REFRESH_LIMIT,
     MIN_CLUSTER_SIZE,
     SIMILARITY_THRESHOLD,
@@ -47,6 +58,7 @@ from .types import (
     ChatFn,
     EmbedFn,
     FailureGroupingError,
+    NamedCluster,
     PreviewResult,
     RefreshAlreadyRunningError,
     RefreshScope,
@@ -62,12 +74,14 @@ _LOCKS_GUARD = threading.Lock()
 _PROJECT_LOCKS: dict[str, threading.Lock] = {}
 
 __all__ = [
+    "ASSIGN_SYSTEM",
     "AUTO_RECLUSTER_UNMATCHED_THRESHOLD",
     "DEFAULT_BASE_URL",
     "DEFAULT_EMBEDDING_MODEL",
     "DEFAULT_REFRESH_LIMIT",
     "DEFAULT_SUMMARY_MODEL",
     "FailureGroupingError",
+    "GROUPING_SYSTEM",
     "MAX_REFRESH_LIMIT",
     "MIN_CLUSTER_SIZE",
     "PreviewResult",
@@ -131,10 +145,8 @@ def update_settings(
             raise FailureGroupingError("summary_model must not be empty")
         settings.summary_model = cleaned_summary
     if embedding_model is not None:
-        cleaned_embedding = embedding_model.strip()
-        if not cleaned_embedding:
-            raise FailureGroupingError("embedding_model must not be empty")
-        settings.embedding_model = cleaned_embedding
+        # Empty is a real choice: the summary model then groups the runs itself.
+        settings.embedding_model = embedding_model.strip()
     if enabled is not None:
         settings.enabled = enabled
     if settings.enabled and not settings.api_key:
@@ -207,13 +219,7 @@ def preview_refresh(
     for item in evidence:
         key = input_key(item.behavior_input())
         entry = cache.get(key)
-        if _has_valid_embedding(
-            entry,
-            settings.summary_model,
-            settings.embedding_model,
-            fallback_summary,
-            fallback_embedding,
-        ):
+        if _is_ready(entry, settings, fallback_summary, fallback_embedding):
             cached_runs += 1
         else:
             uncached_runs += 1
@@ -249,6 +255,7 @@ def refresh_groups(
     if not settings.enabled or not settings.api_key:
         raise FailureGroupingError("failure grouping is disabled or has no API key")
 
+    uses_embeddings = _uses_embeddings(settings)
     state = get_state(session, project)
     cache = _copy_cache(state.summaries_json)
     fallback_summary, fallback_embedding = _legacy_cache_models(
@@ -274,78 +281,74 @@ def refresh_groups(
                 "summary_model": settings.summary_model,
             }
 
-    unique_scope_keys = list(dict.fromkeys(keys))
-    pending = [
-        key
-        for key in unique_scope_keys
-        if not _has_valid_embedding(
-            cache.get(key),
-            settings.summary_model,
-            settings.embedding_model,
-            fallback_summary,
-            fallback_embedding,
-        )
-    ]
-    for start in range(0, len(pending), 32):
-        batch = pending[start : start + 32]
-        vectors = embed_fn(
-            settings.base_url,
-            settings.api_key,
-            settings.embedding_model,
-            [_entry_summary(cache[key]) for key in batch],
-        )
-        if len(vectors) != len(batch):
-            raise FailureGroupingError(
-                f"embedding model returned {len(vectors)} vectors for {len(batch)} summaries"
+    if uses_embeddings:
+        unique_scope_keys = list(dict.fromkeys(keys))
+        pending = [
+            key
+            for key in unique_scope_keys
+            if not _has_valid_embedding(
+                cache.get(key),
+                settings.summary_model,
+                settings.embedding_model,
+                fallback_summary,
+                fallback_embedding,
             )
-        for key, vector in zip(batch, vectors, strict=True):
-            entry = dict(cache[key])
-            entry["embedding"] = vector
-            entry["embedding_model"] = settings.embedding_model
-            cache[key] = entry
+        ]
+        for start in range(0, len(pending), 32):
+            batch = pending[start : start + 32]
+            vectors = embed_fn(
+                settings.base_url,
+                settings.api_key,
+                settings.embedding_model,
+                [_entry_summary(cache[key]) for key in batch],
+            )
+            if len(vectors) != len(batch):
+                raise FailureGroupingError(
+                    f"embedding model returned {len(vectors)} vectors for {len(batch)} summaries"
+                )
+            for key, vector in zip(batch, vectors, strict=True):
+                entry = dict(cache[key])
+                entry["embedding"] = vector
+                entry["embedding_model"] = settings.embedding_model
+                cache[key] = entry
 
     summarized: list[tuple[int, list[float], str]] = []
     for index in range(len(evidence)):
-        vec = _entry_embedding(cache.get(keys[index]))
-        if vec is not None:
-            summarized.append((index, vec, _entry_summary(cache[keys[index]])))
+        if not _is_ready(
+            cache.get(keys[index]), settings, fallback_summary, fallback_embedding
+        ):
+            continue
+        # Without embeddings the vector stays empty: grouping reads the summaries.
+        summarized.append(
+            (
+                index,
+                _entry_embedding(cache.get(keys[index])),
+                _entry_summary(cache[keys[index]]),
+            )
+        )
 
-    vectors = [vec for _, vec, _ in summarized]
-    labels = cluster_vectors(vectors) if summarized else []
-
-    clusters: dict[int, list[int]] = {}
-    for pos, label in enumerate(labels):
-        if label != -1:
-            clusters.setdefault(label, []).append(pos)
+    summaries = [summary for _, _, summary in summarized]
+    named_clusters: list[NamedCluster] = []
+    if uses_embeddings and summarized:
+        named_clusters = embedding_clusters(
+            chat_fn,
+            settings.base_url,
+            settings.api_key,
+            settings.summary_model,
+            [vector for _, vector, _ in summarized],
+            summaries,
+        )
+    elif len(summarized) >= MIN_CLUSTER_SIZE:
+        named_clusters = group_with_chat(
+            chat_fn,
+            settings.base_url,
+            settings.api_key,
+            settings.summary_model,
+            summaries,
+        )
 
     groups: list[dict[str, object]] = []
-    for cluster_label, members in sorted(
-        clusters.items(), key=lambda item: len(item[1]), reverse=True
-    ):
-        member_summaries = [summarized[pos][2] for pos in members]
-        contrast = [
-            summarized[pos][2]
-            for pos in range(len(summarized))
-            if labels[pos] != cluster_label
-            and any(
-                cosine(vectors[pos], vectors[m]) >= SIMILARITY_THRESHOLD - 0.05
-                for m in members[:5]
-            )
-        ][:3]
-        try:
-            named = name_cluster(
-                chat_fn,
-                settings.base_url,
-                settings.api_key,
-                settings.summary_model,
-                member_summaries,
-                contrast,
-            )
-        except (FailureGroupingError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
-            named = {
-                "name": f"Unnamed group ({len(members)} runs)",
-                "description": str(exc),
-            }
+    for named, members in named_clusters:
         groups.append(
             {
                 "name": named["name"],
@@ -362,7 +365,8 @@ def refresh_groups(
             }
         )
 
-    outlier_positions = [pos for pos, label in enumerate(labels) if label == -1]
+    grouped = {pos for _, members in named_clusters for pos in members}
+    outlier_positions = [pos for pos in range(len(summarized)) if pos not in grouped]
     outliers = [evidence[summarized[pos][0]].run.id for pos in outlier_positions]
     outlier_runs = [
         run_payload(
@@ -375,13 +379,14 @@ def refresh_groups(
     result: dict[str, JsonValue] = {
         "model": settings.summary_model,
         "embedding_model": settings.embedding_model,
-        "threshold": SIMILARITY_THRESHOLD,
         "groups": list[object](groups),
         "outliers": list[object](outliers),
         "outlier_runs": list[object](outlier_runs),
         "unmatched_since_recluster": 0,
     }
-
+    if uses_embeddings:
+        # Only the vector path has a similarity threshold; chat-only has none.
+        result["threshold"] = SIMILARITY_THRESHOLD
     state = _persist_state(session, state, result, cache)
     logger.info(
         "Failure grouping refreshed for %s (%s): %d groups, %d outliers",
@@ -408,7 +413,8 @@ def ingest_failed_run(
     full refresh, already recorded, or if the run finished before
     ``settings.enabled_at``. Matches against existing group centroids first (no
     naming call); if unmatched, appends to outliers and re-clusters the active
-    window once enough new unmatched runs accumulate.
+    window once enough new unmatched runs accumulate. With no embedding model
+    the match goes through one chat call per new run instead.
     """
     settings = get_settings(session, project)
     if not settings.enabled or not settings.api_key:
@@ -443,6 +449,7 @@ def ingest_failed_run(
 
     behavior_input = evidence.behavior_input()
     key = input_key(behavior_input)
+    uses_embeddings = _uses_embeddings(settings)
 
     if not _has_valid_summary(cache.get(key), settings.summary_model, fallback_summary):
         cache[key] = {
@@ -455,7 +462,8 @@ def ingest_failed_run(
             ),
             "summary_model": settings.summary_model,
         }
-    if not _has_valid_embedding(
+
+    if uses_embeddings and not _has_valid_embedding(
         cache.get(key),
         settings.summary_model,
         settings.embedding_model,
@@ -476,22 +484,32 @@ def ingest_failed_run(
         cache[key] = entry
 
     summary = _entry_summary(cache[key])
-    new_vector = _entry_embedding(cache[key])
-    if new_vector is None:
+    new_vector = _entry_embedding(cache.get(key))
+    if uses_embeddings and not new_vector:
         raise FailureGroupingError("cached embedding was invalid")
 
     cache_as_objects: dict[str, object] = dict(cache)
     best_index: int | None = None
-    best_similarity = SIMILARITY_THRESHOLD
-    for idx, group in enumerate(groups):
-        centroid = group_centroid(group, cache_as_objects)
-        if centroid is None or len(centroid) != len(new_vector):
-            continue
-        sim = cosine(new_vector, centroid)
-        if sim >= best_similarity:
-            best_similarity = sim
-            best_index = idx
-
+    if uses_embeddings:
+        # Pick the closest existing group whose centroid meets the threshold.
+        best_similarity = SIMILARITY_THRESHOLD
+        for idx, group in enumerate(groups):
+            centroid = group_centroid(group, cache_as_objects)
+            if centroid is None or len(centroid) != len(new_vector):
+                continue
+            sim = cosine(new_vector, centroid)
+            if sim >= best_similarity:
+                best_similarity = sim
+                best_index = idx
+    elif groups:
+        best_index = assign_with_chat(
+            chat_fn,
+            settings.base_url,
+            settings.api_key,
+            settings.summary_model,
+            summary,
+            groups,
+        )
     unmatched_since_recluster = _read_int(existing.get("unmatched_since_recluster"), 0)
     payload = run_payload(evidence, summary, key)
 
@@ -506,17 +524,21 @@ def ingest_failed_run(
         outlier_runs.insert(0, payload)
         unmatched_since_recluster += 1
 
+    threshold = _read_float(
+        existing.get("threshold"), SIMILARITY_THRESHOLD if uses_embeddings else None
+    )
     updated_result: dict[str, JsonValue] = {
         "model": _read_str(existing.get("model"), settings.summary_model),
         "embedding_model": _read_str(
             existing.get("embedding_model"), settings.embedding_model
         ),
-        "threshold": _read_float(existing.get("threshold"), SIMILARITY_THRESHOLD),
         "groups": list[object](groups),
         "outliers": list[object](outliers),
         "outlier_runs": list[object](outlier_runs),
         "unmatched_since_recluster": unmatched_since_recluster,
     }
+    if threshold is not None:
+        updated_result["threshold"] = threshold
     state = _persist_state(session, state, updated_result, cache)
 
     if best_index is None and unmatched_since_recluster >= recluster_threshold:
@@ -568,6 +590,29 @@ def _legacy_cache_models(
     )
 
 
+def _uses_embeddings(settings: FailureGroupingSettingsDB) -> bool:
+    """An empty embedding model means the summary model groups runs itself."""
+    return bool(settings.embedding_model.strip())
+
+
+def _is_ready(
+    entry: dict[str, object] | None,
+    settings: FailureGroupingSettingsDB,
+    fallback_summary: str,
+    fallback_embedding: str,
+) -> bool:
+    """Whether a cache entry holds everything the current mode still needs."""
+    if _uses_embeddings(settings):
+        return _has_valid_embedding(
+            entry,
+            settings.summary_model,
+            settings.embedding_model,
+            fallback_summary,
+            fallback_embedding,
+        )
+    return _has_valid_summary(entry, settings.summary_model, fallback_summary)
+
+
 def _has_valid_summary(
     entry: dict[str, object] | None,
     summary_model: str,
@@ -591,7 +636,7 @@ def _has_valid_embedding(
 ) -> bool:
     if not _has_valid_summary(entry, summary_model, fallback_summary_model):
         return False
-    if entry is None or _entry_embedding(entry) is None:
+    if entry is None or not _entry_embedding(entry):
         return False
     stored_model = entry.get("embedding_model")
     effective_model = (
@@ -604,18 +649,17 @@ def _entry_summary(entry: dict[str, object]) -> str:
     return str(entry.get("summary", ""))
 
 
-def _entry_embedding(entry: dict[str, object] | None) -> list[float] | None:
-    if not entry:
-        return None
-    raw = as_list(entry.get("embedding"))
+def _entry_embedding(entry: dict[str, object] | None) -> list[float]:
+    """The cached vector, or empty when the entry has none or it is malformed."""
+    raw = as_list(entry.get("embedding")) if entry else None
     if not raw:
-        return None
-    vec: list[float] = []
+        return []
+    vector: list[float] = []
     for item in raw:
         if isinstance(item, bool) or not isinstance(item, (int, float)):
-            return None
-        vec.append(float(item))
-    return vec
+            return []
+        vector.append(float(item))
+    return vector
 
 
 def _copy_dict_list(raw: object) -> list[dict[str, object]]:
@@ -663,7 +707,7 @@ def _read_int(value: object, default: int) -> int:
     return value
 
 
-def _read_float(value: object, default: float) -> float:
+def _read_float(value: object, default: float | None) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return default
     return float(value)

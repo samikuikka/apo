@@ -41,7 +41,7 @@ export interface FailureGroup {
 export interface FailureGroupingResult {
   model: string;
   embedding_model: string;
-  threshold: number;
+  threshold: number | null;
   groups: FailureGroup[];
   outliers: string[];
   outlier_runs?: FailureRunSummary[];

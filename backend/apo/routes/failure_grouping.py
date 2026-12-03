@@ -211,11 +211,11 @@ def _result_payload(state: FailureGroupingStateDB) -> FailureGroupingGroups | No
     raw = state.groups_json or {}
     if not raw:
         return None
-    raw_threshold = raw.get("threshold", 0.0)
+    raw_threshold = raw.get("threshold")
     threshold = (
         float(raw_threshold)
         if not isinstance(raw_threshold, bool) and isinstance(raw_threshold, (int, float))
-        else 0.0
+        else None
     )
     raw_groups = as_list(raw.get("groups")) or []
     groups = [
