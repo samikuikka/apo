@@ -157,6 +157,8 @@ jobs:
         run: pnpm test:public-docs
       - name: Self-adoption docs contract
         run: pnpm test:self-adoption-docs
+      - name: Self-host build contract
+        run: pnpm test:self-host-build
 
   backend:
     name: Backend tests (${{ matrix.shard }})

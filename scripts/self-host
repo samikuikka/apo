@@ -242,7 +242,13 @@ cmd_up() {
   mapfile -t cf < <(_select_compose_files "$env_file"); local ca=(); for f in "${cf[@]}"; do ca+=(-f "$f"); done
   local compose=(docker compose --env-file "$env_file" "${ca[@]}")
   if $build; then
-    local buildable=(); mapfile -t buildable < <(_buildable_services "$env_file" "${cf[@]}")
+    # A failed config read has to stop the command here. Reading the list
+    # through a process substitution hid docker's exit status, and an empty
+    # list then started the previous images and still printed "up: started".
+    local buildable=() buildable_text
+    buildable_text="$(_buildable_services "$env_file" "${ca[@]}")" \
+      || _die "up: could not read the services that build an image from the compose config"
+    [[ -n "$buildable_text" ]] && mapfile -t buildable <<< "$buildable_text"
     if [[ ${#services[@]} -eq 0 ]]; then services=("${buildable[@]}"); else
       local svc
       for svc in "${services[@]}"; do
