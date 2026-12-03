@@ -1,0 +1,128 @@
+---
+title: Failure Groups
+description: "Failed runs clustered into a few named failure modes, so a red suite reads as three problems instead of forty."
+---
+
+import TerminalDemo from '../../../components/demos/TerminalDemo.astro';
+
+A red suite tells you how many runs failed, not how. Forty failures are often a handful of distinct failure modes, and the largest one regularly spans several tasks without matching any single test name. **Failure Groups** reads how each failed run behaved, puts the runs that failed the same way into one group, and names the group.
+
+It exists for triage. Fix the mode that covers half the failures before opening forty traces one at a time.
+
+<TerminalDemo
+  command="apo failure-groups show"
+  lines={[
+    { text: "Mode                                  Runs  Share  Description", tone: "bold" },
+    { text: "────────────────────────────────────  ────  ─────  ───────────────────────────────────────────────────────────", tone: "dim" },
+    { text: "Skipped the source document           22    44%    Agent answered from memory without reading the input file." },
+    { text: "Never submitted a final answer        13    26%    Agent kept analyzing and the run ended with no deliverable." },
+    { text: "Report omits required fields          4     8%     Deliverable is missing the summary and risk sections." },
+    { text: "Totals disagree with the source data  2     4%     Arithmetic in the report does not match the input table." },
+    { text: "" },
+    { text: "50 failed runs, 4 modes, 9 unmatched (refreshed 2026-12-02T18:41:03.112233+00:00)", tone: "dim" },
+  ]}
+/>
+
+Fifty failed runs, four problems. The largest mode alone explains 44% of the failures.
+
+## How a run gets grouped
+
+apo never clusters raw runs. Each failed run is first reduced to one sentence of behavior, and only then compared with the others:
+
+| Step | What happens | Calls |
+|---|---|---|
+| **Summarize** | The run's evidence becomes one sentence of at most 30 words: what the agent did and why it failed | 1 per run |
+| **Embed** | That sentence becomes a vector | 1 per run |
+| **Cluster** | Runs with similar vectors land in one group. A run unlike any other stays **unmatched** | none |
+| **Name** | Each group gets a 2 to 7 word name and a one sentence description, chosen to tell it apart from its neighbors | 1 per group |
+
+The evidence is the failed [tests](/concepts/tests/) and their reasoning, the tool call sequence and final reply from the [trace](/concepts/traces/), and the run's error message.
+
+```text
+failed run → summary → embedding → cluster → named group
+                 │
+                 └─ unlike every group → unmatched
+```
+
+The summary strips instance details (ids, file names, numbers, dates) on purpose. Two runs that both "never submitted a final answer" belong together even if one worked on an invoice and the other on a contract. Keeping the details would split one pattern into many groups.
+
+## When it spends money
+
+Grouping calls a model, so it bills someone. That someone is you, with your own key, and every bill traces back to a deliberate act:
+
+- **Off by default.** Nothing runs until a project member stores a key and turns grouping on.
+- **Your key and your models.** Each project configures an OpenAI-compatible base URL, an API key, a summary model, and an embedding model. Every call bills to that key. The key is write-only: the API only reports whether one is stored.
+- **New runs are grouped on their own.** From the moment grouping is turned on, each new failed run is summarized and matched in the background. Matching is a vector comparison, so a run that fits a known mode costs one summary and one embedding, nothing more.
+- **Old runs are never touched on their own.** Runs that failed before you turned grouping on are skipped, so switching it on never runs a model over a million old failures. Backfill them yourself, with an explicit scope.
+- **Unchanged runs are never billed twice.** Summaries and embeddings are cached by the content of the run's evidence.
+
+| Event | Model calls |
+|---|---|
+| Turning grouping on | none |
+| A new failed run finishes | 1 summary, 1 embedding |
+| Unmatched runs reach 5 | a re-cluster of the runs since enabling: 1 naming call per group, no new summaries |
+| **Refresh Groups** in the dashboard | summaries only for runs not yet cached, plus 1 naming call per group |
+| `apo failure-groups refresh` | the same, over the runs in its scope |
+| `apo failure-groups refresh --dry-run` | none |
+
+A re-cluster runs once five unmatched runs have piled up. With no backfill, that is the earliest moment groups can appear; until then new runs wait in Unmatched.
+
+:::note[Names can change between refreshes]
+A full refresh re-clusters from scratch. The same failure mode can come back under a different name, and sizes move as runs arrive. Read a group as "these runs failed alike", not as a permanent label.
+:::
+
+## Backfilling older runs
+
+A plain refresh looks only at runs since grouping was enabled. To reach older failures, name them: the most recent N, a time window, one batch, or exact run ids. Every scope is capped by `--limit` (default 200, at most 1000), so a wide window can never turn into a huge bill by accident.
+
+Preview any scope first. `--dry-run` counts the runs and spends nothing:
+
+<TerminalDemo
+  command="apo failure-groups refresh --last 50 --dry-run"
+  lines={[
+    { text: "Scope:    last 50 failed runs (limit 50)" },
+    { text: "Matched:  50 failed runs (capped at 50)" },
+    { text: "Cached:   12 (0 model calls)" },
+    { text: "New:      38 (will call summary + embedding models)" },
+    { text: "Dry run: no tokens spent.", tone: "dim" },
+  ]}
+/>
+
+| You want | Pass | Example |
+|---|---|---|
+| Only runs since grouping was enabled | nothing | `apo failure-groups refresh` |
+| The most recent failures | `--last <n>` | `--last 50` |
+| Failures in a time window | `--since <when>` | `--since 7d` |
+| One batch | `--batch <id>` | `--batch bch_7c0a` |
+| Exact runs | `--runs <id,…>` | `--runs run_a,run_b` |
+
+Scopes are a CLI (or API) feature. The dashboard's **Refresh Groups** button always uses the since-enabled scope.
+
+## The dashboard page
+
+Open a project's **Failure Groups** in the left menu.
+
+| On the page | What it shows |
+|---|---|
+| **Map** | One tile per failure mode. A tile's area is its share of the failed runs. Click a tile to narrow the run list to that mode. |
+| **Unmatched** | A tile of its own for the runs no existing mode explains. A new failure mode starts here. Unmatched entries carry only a run id, so they are listed under **All**. |
+| **Status filter** | **Failed**, **Errored**, or **All**. The list starts on Failed: errored runs usually produced no tests or trace, so they add little. |
+| **Run list** | The runs in the selected mode, each with its one sentence summary and a link into the run. |
+| **Settings** | The on/off toggle, the key, the base URL, and the two models. |
+| **Refresh Groups** | Re-clusters the runs since grouping was enabled. |
+
+## What failure groups are not
+
+- **Not a verdict.** Groups are derived data. They never change a run's result, and a run in the largest group fails exactly as hard as an unmatched one.
+- **Not a replacement for the trace.** A group says that forty runs failed the same way. The [trace](/concepts/traces/) still says why: start from the group, then open one member run's trace.
+- **Not a background subscription.** apo never calls a model on your behalf unless your project turned grouping on with your own key.
+
+## Permissions
+
+Any project viewer can read groups. Turning grouping on, storing the key, and refreshing need a project member.
+
+## Next
+
+- [Run and debug](/guides/run-and-debug/): where grouping fits when a batch fails many tasks at once.
+- [`apo failure-groups`](/cli/failure-groups/): the commands, including the `--json` output an agent can read.
+- [Traces](/concepts/traces/): what to open once a group has narrowed the field.

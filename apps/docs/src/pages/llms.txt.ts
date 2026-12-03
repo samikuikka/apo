@@ -35,6 +35,7 @@ const SECTIONS: { heading: string; slugs: string[] }[] = [
 			'concepts/tests',
 			'concepts/traces',
 			'concepts/schedules',
+			'concepts/failure-groups',
 		],
 	},
 	{
@@ -88,6 +89,7 @@ const SECTIONS: { heading: string; slugs: string[] }[] = [
 			'cli/traces-list',
 			'cli/traces-show',
 			'cli/batch',
+			'cli/failure-groups',
 		],
 	},
 	{

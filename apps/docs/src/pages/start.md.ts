@@ -468,7 +468,7 @@ apo traces show <trace-id>    # the trace: every call, token, message
 \`\`\`
 
 **See results in the dashboard:** open your team's apo dashboard URL (the
-frontend for the server you configured in Step 2), go to the task or runs page —
+frontend for the server you configured in Step 2), go to the task or runs page:
 you'll see the verdict, cost, tokens, duration, and a full trace breakdown.
 
 **If it fails** (expected on the first try):
@@ -491,6 +491,8 @@ the confirmed behavioral contract and stopping policy stay fixed.
 > ${ORIGIN}/guides/run-and-debug.md (the debug loop),
 > ${ORIGIN}/guides/loop-engineering.md (letting a coding agent close
 > the loop autonomously),
+> ${ORIGIN}/concepts/failure-groups.md (when many runs fail at once:
+> cluster them into a few named failure modes before opening traces one by one),
 > ${ORIGIN}/cli.md (full CLI command reference).
 
 ---
@@ -543,6 +545,7 @@ Restate the final state: task name, adapter name, verdict, and next steps.
 | Assertions API reference | ${ORIGIN}/reference/assertions.md |
 | Traces concept | ${ORIGIN}/concepts/traces.md |
 | Schedules concept | ${ORIGIN}/concepts/schedules.md |
+| Failure groups concept | ${ORIGIN}/concepts/failure-groups.md |
 | Define a task (guide) | ${ORIGIN}/guides/define-a-task.md |
 | Run and debug (guide) | ${ORIGIN}/guides/run-and-debug.md |
 | Loop engineering (guide) | ${ORIGIN}/guides/loop-engineering.md |
@@ -552,6 +555,7 @@ Restate the final state: task name, adapter name, verdict, and next steps.
 | Tracing SDK (@apo-ai/sdk) | ${ORIGIN}/reference/tracing.md |
 | Tracing integrations | ${ORIGIN}/reference/tracing-integrations.md |
 | Flow normalizers | ${ORIGIN}/reference/flow-normalizers.md |
+| Failure groups CLI | ${ORIGIN}/cli/failure-groups.md |
 | CLI reference | ${ORIGIN}/cli.md |
 `;
 

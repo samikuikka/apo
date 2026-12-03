@@ -130,3 +130,9 @@ A batch run is one execution that may produce several task runs. Batches are how
 />
 
 Use `apo batch show <batch-id>` to see the batch's task runs and outcomes.
+
+## Many failures at once
+
+Opening traces one by one does not scale to a batch that failed forty tasks. [Failure groups](/concepts/failure-groups/) sorts them first: each failed run is summarized and clustered with the runs that failed the same way, so you start from the few modes behind the count, largest first. Read the groups with `apo failure-groups show --json` or on the project's **Failure Groups** page, pick one member run, and open its trace as in step 3.
+
+Grouping is off by default and calls a model with your own key. That page also covers when it spends and how to backfill older runs.

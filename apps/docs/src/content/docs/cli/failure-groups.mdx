@@ -1,0 +1,145 @@
+---
+title: "apo failure-groups"
+description: "Turn failure grouping on with your model key, backfill older runs by scope, and read the named failure modes."
+---
+
+import TerminalDemo from '../../../components/demos/TerminalDemo.astro';
+
+The three commands behind [Failure Groups](/concepts/failure-groups/). They never prompt, each accepts `--json`, and none of them spends tokens without saying so, so a coding agent can drive the whole flow.
+
+## Synopsis
+
+```bash
+apo failure-groups config [--enable | --disable] [--from-env | --key-env <var> | --model-key <key>]
+  [--base-url <url>] [--summary-model <id>] [--embedding-model <id>]
+apo failure-groups refresh [--last <n> | --since <when> | --batch <id> | --runs <id,…>]
+  [--limit <n>] [--dry-run] [--wait]
+apo failure-groups show
+```
+
+All three act on the saved project, or on `--project <id>`.
+
+## Turn grouping on
+
+<TerminalDemo
+  command="apo failure-groups config --enable --from-env"
+  lines={[
+    { text: "Project:         a1b2c3d4e5f6" },
+    { text: "Enabled:         yes" },
+    { text: "Watching since:  2026-12-02T18:40:12.348021+00:00" },
+    { text: "API key:         configured" },
+    { text: "Base URL:        https://openrouter.ai/api/v1" },
+    { text: "Summary model:   deepseek/deepseek-v4.1-flash" },
+    { text: "Embedding model: openai/text-embedding-3-small" },
+  ]}
+/>
+
+`--from-env` reads `OPENROUTER_API_KEY` from the process environment, or from the same `.env` files [`apo task run`](/cli/task-run/) loads (the process environment wins, then the first file that has the key). The key is never printed and is stored write-only: later reads only report whether one is set.
+
+**Watching since** is the cutoff for automatic grouping. Runs that failed before it are left alone. Turning grouping off and on again moves the cutoff to the new time, so failures from the pause are not grouped on their own: backfill them with `--since`.
+
+With no write flag, `config` only prints the current settings.
+
+### config options
+
+| Option | Description |
+|---|---|
+| `--enable` | Turn grouping on for the project. Needs a stored key, from this call or an earlier one. |
+| `--disable` | Turn grouping off. The key and the existing groups are kept. |
+| `--from-env` | Read the key from `OPENROUTER_API_KEY`. |
+| `--key-env <var>` | Read the key from this variable instead. |
+| `--model-key <key>` | Pass the key directly. Prefer `--from-env`, which keeps it out of the shell history. |
+| `--base-url <url>` | Any OpenAI-compatible endpoint. Default `https://openrouter.ai/api/v1`. |
+| `--summary-model <id>` | Summarizes each run and names each group. Default `deepseek/deepseek-v4.1-flash`. |
+| `--embedding-model <id>` | Turns summaries into vectors. Default `openai/text-embedding-3-small`. |
+
+## Refresh
+
+`refresh` re-clusters and replaces the groups. Without a scope it covers failed runs since grouping was enabled. A scope reaches older runs too:
+
+<TerminalDemo
+  command="apo failure-groups refresh --since 7d --wait"
+  lines={[
+    { text: "Mode                            Runs  Share  Description", tone: "bold" },
+    { text: "──────────────────────────────  ────  ─────  ───────────────────────────────────────────────────────────", tone: "dim" },
+    { text: "Never submitted a final answer  13    37%    Agent kept analyzing and the run ended with no deliverable." },
+    { text: "Skipped the source document     12    34%    Agent answered from memory without reading the input file." },
+    { text: "Report omits required fields    3     9%     Deliverable is missing the summary and risk sections." },
+    { text: "" },
+    { text: "35 failed runs, 3 modes, 7 unmatched (refreshed 2026-12-02T18:52:40.004411+00:00)", tone: "dim" },
+  ]}
+/>
+
+`--wait` polls every two seconds, for up to five minutes, and prints the result. Without it the command returns as soon as the backend has started:
+
+```text
+Refresh started. Run 'apo failure-groups show' to check results.
+```
+
+When you pass several scope flags, all of them apply.
+
+### refresh options
+
+| Option | Description |
+|---|---|
+| `--last <n>` | The most recent n failed runs. 1 to 1000. |
+| `--since <when>` | A duration (`7d`, `24h`, `30m`) or an ISO date. |
+| `--batch <id>` | The failed runs of one batch. |
+| `--runs <id,…>` | Exact run ids, comma-separated or repeated. |
+| `--limit <n>` | Safety cap on runs processed. Default 200, at most 1000. |
+| `--dry-run` | Count the matched, cached, and new runs for the scope. No model calls. |
+| `--wait` | Poll until the refresh finishes and print the groups. |
+
+## Show
+
+`show` prints the latest groups and changes nothing, so it is always free. The table looks like the `--wait` output above. With `--json` it prints the stored state, which an agent can read without parsing a table:
+
+```json
+{
+  "project": "a1b2c3d4e5f6",
+  "status": "ready",
+  "error": null,
+  "refreshed_at": "2026-12-02T18:52:40.004411+00:00",
+  "result": {
+    "model": "deepseek/deepseek-v4.1-flash",
+    "embedding_model": "openai/text-embedding-3-small",
+    "threshold": 0.72,
+    "groups": [
+      {
+        "name": "Never submitted a final answer",
+        "description": "Agent kept analyzing and the run ended with no deliverable.",
+        "size": 13,
+        "runs": [{ "run_id": "run_de89cab0f1e2d3a4b5c6d7e8", "task_id": "extract-parties", "…": "…" }]
+      }
+    ],
+    "outliers": ["run_0d5f…", "run_1a9c…"]
+  }
+}
+```
+
+`status` is `idle` (never refreshed), `running`, `ready`, or `error`. `result` is `null` unless the status is `ready`. Each entry in `groups[].runs` carries:
+
+| Field | Meaning |
+|---|---|
+| `run_id`, `task_id` | The run and its task. Feed `run_id` to [`apo runs show`](/cli/runs-show/). |
+| `summary` | The one sentence behavior summary the run was grouped by. |
+| `status` | `failed` or `error`. |
+| `started_at`, `completed_at` | When the run ran. |
+| `failed_check_count`, `total_check_count` | The run's test breakdown. |
+| `configured_model` | The model the run was configured with. |
+
+`outliers` lists the run ids of unmatched runs. `config --json` and `refresh --json` print the settings and the state in these same shapes.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | The command did its job. `refresh --wait` also exits 0 when the refresh is still running after five minutes. |
+| `1` | No saved project and no `--project`; `--key-env` names a variable that is not set; or the latest refresh ended in an error (`show`, `refresh --wait`). |
+| `2` | Usage error (`--enable` together with `--disable`, a bad `--since` or `--last` value), or the backend refused the call: 422 when grouping is off or has no key, 409 when a refresh is already running. |
+
+## See also
+
+- [Failure Groups](/concepts/failure-groups/): how grouping works and when it spends.
+- [`apo notes`](/cli/notes/): writing down what a group taught you, next to the task.
+- [`apo runs show`](/cli/runs-show/) and [`apo traces show`](/cli/traces-show/): the next step for one run in a group.
