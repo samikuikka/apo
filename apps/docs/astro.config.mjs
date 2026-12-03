@@ -38,6 +38,7 @@ export default defineConfig({
 						{ label: 'Traces', slug: 'concepts/traces' },
 						{ label: 'Schedules', slug: 'concepts/schedules' },
 						{ label: 'Automations', slug: 'concepts/automations' },
+						{ label: 'Failure Groups', slug: 'concepts/failure-groups' },
 					],
 				},
 				{
@@ -151,6 +152,13 @@ export default defineConfig({
 						collapsed: false,
 						items: [
 							{ label: 'batch show / list / delete', slug: 'cli/batch' },
+						],
+					},
+					{
+						label: 'failure-groups',
+						collapsed: false,
+						items: [
+							{ label: 'config / refresh / show', slug: 'cli/failure-groups' },
 						],
 					},
 				],

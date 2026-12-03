@@ -870,6 +870,48 @@ execution or repair into apo.
 Routes live in `backend/apo/routes/automations.py`; the engine, actions,
 recovery, and pruning in `backend/apo/services/automations.py`.
 
+## Failure Grouping
+
+Failure grouping clusters a project's failed task runs into a small set of
+named failure modes, so a red suite can be read as a few problems instead of
+many runs. Groups are advisory derived data and never change a verdict.
+
+- **Pipeline** (`services/failure_grouping.py`): each failed or errored run is
+  reduced to one 30-word behavior summary (one chat call, with instance
+  details stripped so duplicates of one mistake converge), embedded (one
+  embedding call), clustered by cosine similarity at a fixed threshold (greedy
+  single-linkage, minimum size 2), and each cluster is named with one chat
+  call that also sees contrast summaries. Evidence per run: failed check items
+  (name and reasoning), the tool call sequence and last reply from the run's
+  OTLP spans, and the run error.
+- **Spend contract**: nothing calls a model while the per-project settings are
+  disabled or keyless. `failure_grouping_settings` (schema v73) holds the
+  enabled flag, `enabled_at`, an OpenAI-compatible base URL, a write-only API
+  key, and the summary and embedding models; every call bills to that key.
+- **Automatic path**: `emit_task_run_event` schedules an ingest whenever a
+  task run ends `failed` or `error`. `ingest_failed_run` skips runs that
+  finished before `enabled_at`; otherwise it summarizes and embeds that one
+  run and matches it against group centroids. A match joins the group with no
+  naming call. A miss appends to the outliers, and five outliers trigger a
+  re-cluster of the runs since `enabled_at`.
+- **Explicit path**: a refresh takes an optional scope (`since`, `last`,
+  `batch_id`, `run_ids`), always bounded by `limit` (default 200, max 1000).
+  Without a scope it covers only runs since `enabled_at`, so history is never
+  processed by accident. `POST .../failure-grouping/preview` reports the
+  matched, cached, and uncached counts for a scope with zero model calls.
+- **Cache**: `failure_grouping_state.summaries_json` maps a hash of the run's
+  evidence to its summary and embedding, so unchanged runs are never billed
+  twice; only the naming calls repeat on a full refresh. `groups_json` holds
+  the latest result: named groups with member run payloads, plus outlier run
+  ids. A per-project `threading.Lock` serializes the background ingest
+  against a manual refresh.
+- **Auth**: viewers read settings (key redacted to `has_key`), state, and
+  previews; members configure settings and start refreshes.
+
+Routes live in `backend/apo/routes/failure_grouping.py`, the dashboard page is
+`/project/{id}/failure-groups`, and the CLI surface is `apo failure-groups
+config`, `refresh`, and `show`.
+
 ## Self-Hosted Alpha Topology
 
 The supported self-hosted shape for internal alpha is **single-node**: one host
