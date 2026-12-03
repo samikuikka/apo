@@ -2195,6 +2195,8 @@ class ResolveFailureGroupRequest(SQLModel):
     model_config = {"extra": "forbid"}
 
     group_name: str = Field(min_length=1)
+    # The runs of the group as shown; names can repeat, so these pick the group.
+    run_ids: list[str] | None = None
 
 
 class FailureGroupingState(SQLModel):

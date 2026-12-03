@@ -105,7 +105,7 @@ Scopes are a CLI (or API) feature. The dashboard's **Refresh Groups** button alw
 Left alone, a project's failures pile up: last month's outage and a bug fixed weeks ago would keep their tiles forever. Two things keep the map about what is failing now.
 
 - **A window.** Each project keeps runs from the last 30 days by default. An older run leaves the map, the counts and the stored groups, and no refresh or backfill reaches it. Change the window in **Settings** or with `apo failure-groups config --window-days <n>`; `0` keeps every run.
-- **Resolving a group.** When a mode is fixed, or was never the agent's fault, pick its tile and press **Resolve**. Its runs leave the map at once and stay out across refreshes. If the same failure comes back, the group returns with only the new runs and says it failed again since it was resolved. **Resolved groups** under the run list lists what you resolved, with **Reopen** to undo it.
+- **Resolving a group.** When a mode is fixed, or was never the agent's fault, pick its tile and press **Resolve**. Its runs leave the map at once and stay out across refreshes. If the same failure comes back, the group returns with only the new runs and says it failed again since it was resolved. **Resolved groups** under the run list lists what you resolved, with **Reopen** to undo it; a resolution leaves the list once the window has passed it.
 
 Resolving is bookkeeping, not a model call: it costs nothing, and it never changes a run's result.
 

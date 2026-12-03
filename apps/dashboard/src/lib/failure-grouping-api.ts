@@ -89,11 +89,15 @@ export const refreshFailureGrouping = (projectId: string): Promise<FailureGroupi
 export const getFailureGroupingState = (projectId: string): Promise<FailureGroupingState> =>
   apiClient(base(projectId));
 
+/** Names can repeat, so the shown group's run ids say which group is meant. */
 export const resolveFailureGroup = (
   projectId: string,
-  groupName: string,
+  group: FailureGroup,
 ): Promise<FailureGroupingState> =>
-  apiClient(`${base(projectId)}/resolutions`, { method: "POST", body: { group_name: groupName } });
+  apiClient(`${base(projectId)}/resolutions`, {
+    method: "POST",
+    body: { group_name: group.name, run_ids: group.runs.map((run) => run.run_id) },
+  });
 
 export const reopenFailureGroup = (
   projectId: string,

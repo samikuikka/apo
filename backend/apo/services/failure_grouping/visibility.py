@@ -13,7 +13,7 @@ from __future__ import annotations
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from sqlmodel import Session
+from sqlmodel import Session, col, select
 
 from apo.models.db import FailureGroupingSettingsDB, FailureGroupingStateDB
 from apo.models.schemas import JsonValue
@@ -87,12 +87,8 @@ def prune_old_runs(
 
 def run_time(run: dict[str, object]) -> datetime | None:
     for key in ("completed_at", "started_at"):
-        value = run.get(key)
-        if isinstance(value, str) and value:
-            try:
-                return as_utc(datetime.fromisoformat(value))
-            except ValueError:
-                continue
+        if (at := _parse_time(run.get(key))) is not None:
+            return at
     return None
 
 
@@ -113,8 +109,8 @@ def visible_result(
 ) -> dict[str, object]:
     """The stored result without old or resolved runs; groups left empty drop out.
 
-    A group that still has runs after one of its namesakes was resolved carries
-    ``resolved_at``: it failed again since.
+    A group with a run that finished after a namesake was resolved carries that
+    resolution's ``resolved_at``: it failed again since.
     """
     resolved = {
         run_id
@@ -122,11 +118,11 @@ def visible_result(
         for run_id in as_list(item.get("run_ids")) or []
         if isinstance(run_id, str)
     }
-    last_resolved: dict[str, str] = {}
+    resolved_times: dict[str, list[datetime]] = {}
     for item in resolved_items:
-        name, at = item.get("name"), item.get("resolved_at")
-        if isinstance(name, str) and isinstance(at, str) and at > last_resolved.get(name, ""):
-            last_resolved[name] = at
+        name, at = item.get("name"), _parse_time(item.get("resolved_at"))
+        if isinstance(name, str) and at is not None:
+            resolved_times.setdefault(name, []).append(at)
     groups: list[object] = []
     for item in as_list(raw.get("groups")) or []:
         group = as_dict(item)
@@ -137,12 +133,16 @@ def visible_result(
             for value in as_list(group.get("runs")) or []
             if (run := as_dict(value)) is not None and keeps_run(run, cutoff, resolved)
         ]
-        if runs:
-            shown: dict[str, object] = {**group, "runs": runs, "size": len(runs)}
-            name = group.get("name")
-            if isinstance(name, str) and name in last_resolved:
-                shown["resolved_at"] = last_resolved[name]
-            groups.append(shown)
+        if not runs:
+            continue
+        shown: dict[str, object] = {**group, "runs": runs, "size": len(runs)}
+        name = group.get("name")
+        latest_run = max((at for run in runs if (at := run_time(run)) is not None), default=None)
+        if isinstance(name, str) and latest_run is not None:
+            earlier = [at for at in resolved_times.get(name, []) if at < latest_run]
+            if earlier:
+                shown["resolved_at"] = max(earlier).isoformat()
+        groups.append(shown)
     outlier_runs = [
         run
         for value in as_list(raw.get("outlier_runs")) or []
@@ -163,61 +163,101 @@ def visible_result(
     return {**raw, "groups": groups, "outliers": outliers, "outlier_runs": outlier_runs}
 
 
+def current_resolutions(
+    state: FailureGroupingStateDB, cutoff: datetime | None
+) -> list[dict[str, object]]:
+    """Resolutions still inside the window; an older one's runs have all left it."""
+    return [
+        item
+        for item in resolutions(state)
+        if cutoff is None or (at := _parse_time(item.get("resolved_at"))) is None or at >= cutoff
+    ]
+
+
 def resolve_group(
     session: Session,
-    state: FailureGroupingStateDB,
+    project: str,
     group_name: str,
+    run_ids: list[str] | None,
     resolved_by: str | None,
+    cutoff: datetime | None,
 ) -> FailureGroupingStateDB:
-    """Resolve the group named ``group_name``: all of its runs leave the result."""
-    group = next(
-        (
-            found
-            for item in as_list((state.groups_json or {}).get("groups")) or []
-            if (found := as_dict(item)) is not None and found.get("name") == group_name
-        ),
-        None,
-    )
-    if group is None:
+    """Resolve the open runs of the groups named ``group_name``.
+
+    Names can repeat, so the dashboard sends the run ids of the group it shows
+    and only those are resolved; without them every open run under the name is.
+    """
+    state = _locked_state(session, project)
+    named = [
+        group
+        for item in as_list((state.groups_json or {}).get("groups")) or []
+        if (group := as_dict(item)) is not None and group.get("name") == group_name
+    ]
+    if not named:
         raise FailureGroupingError(f"no failure group named {group_name!r}")
+    wanted = set(run_ids) if run_ids is not None else None
     already = resolved_run_ids(state)
-    run_ids = [
+    open_ids = [
         run_id
+        for group in named
         for value in as_list(group.get("runs")) or []
         if (run := as_dict(value)) is not None
         and isinstance(run_id := run.get("run_id"), str)
         and run_id not in already
+        and (wanted is None or run_id in wanted)
     ]
-    if not run_ids:
+    if not open_ids:
         raise FailureGroupingError(f"failure group {group_name!r} has no open runs")
     entry: dict[str, object] = {
         "id": f"res_{secrets.token_hex(6)}",
         "name": group_name,
-        "description": str(group.get("description", "")),
-        "run_ids": list[object](run_ids),
+        "description": str(named[0].get("description", "")),
+        "run_ids": list[object](open_ids),
         "resolved_at": datetime.now(timezone.utc).isoformat(),
         "resolved_by": resolved_by,
     }
-    state.resolutions_json = [*(state.resolutions_json or []), entry]
-    session.add(state)
-    session.commit()
-    session.refresh(state)
-    return state
+    return _store_resolutions(session, state, [*current_resolutions(state, cutoff), entry])
 
 
 def reopen_group(
-    session: Session, state: FailureGroupingStateDB, resolution_id: str
+    session: Session, project: str, resolution_id: str, cutoff: datetime | None
 ) -> FailureGroupingStateDB:
     """Undo a resolution: its runs return to the result they are still stored in."""
-    kept = [
-        raw
-        for raw in state.resolutions_json or []
-        if (item := as_dict(raw)) is None or item.get("id") != resolution_id
-    ]
-    if len(kept) == len(state.resolutions_json or []):
+    state = _locked_state(session, project)
+    current = current_resolutions(state, cutoff)
+    kept = [item for item in current if item.get("id") != resolution_id]
+    if len(kept) == len(current):
         raise FailureGroupingError(f"no resolution {resolution_id!r}")
-    state.resolutions_json = kept
+    return _store_resolutions(session, state, kept)
+
+
+def _locked_state(session: Session, project: str) -> FailureGroupingStateDB:
+    # Row lock so two resolves on different workers cannot drop each other's entry.
+    state = session.exec(
+        select(FailureGroupingStateDB)
+        .where(col(FailureGroupingStateDB.project) == project)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
+    if state is None:
+        raise FailureGroupingError("this project has no failure groups yet")
+    return state
+
+
+def _store_resolutions(
+    session: Session, state: FailureGroupingStateDB, items: list[dict[str, object]]
+) -> FailureGroupingStateDB:
+    state.resolutions_json = list[JsonValue](items)
     session.add(state)
     session.commit()
     session.refresh(state)
     return state
+
+
+def _parse_time(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return as_utc(datetime.fromisoformat(value))
+    except ValueError:
+        return None

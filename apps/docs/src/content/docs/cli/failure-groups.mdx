@@ -135,7 +135,7 @@ When you pass several scope flags, all of them apply.
 
 ## Resolve and reopen
 
-`resolve` takes a group's name as `show` prints it and takes its current runs off the map. They stay off across refreshes; a new failure of the same kind brings the group back with only the new runs, marked as failed again. `reopen` undoes a resolution by the id `show` lists. Neither calls a model.
+`resolve` takes a group's name as `show` prints it and takes its current runs off the map (every group of that name, if two share it; the dashboard resolves only the tile you picked). They stay off across refreshes; a new failure of the same kind brings the group back with only the new runs, marked as failed again. `reopen` undoes a resolution by the id `show` lists. Neither calls a model.
 
 ```bash
 apo failure-groups resolve "Shared pool seat occupied by another run"
