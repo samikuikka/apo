@@ -205,7 +205,6 @@ def group_with_chat(
         raw_runs = as_list(group.get("runs")) if group is not None else None
         members: list[int] = []
         for value in raw_runs or []:
-            # A number the model repeats, or one outside the list, is dropped.
             index = summary_number(value, len(summaries))
             if index is not None and index not in taken and index not in members:
                 members.append(index)

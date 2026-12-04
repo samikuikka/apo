@@ -1,4 +1,3 @@
-# ---- SDK manifest with the release version zeroed ----
 # An SDK release changes only the version line of the SDK manifest, and the
 # dashboard's dependency install is keyed on that manifest. Zeroing the
 # version turns it into an input the install can cache on: a copy is matched

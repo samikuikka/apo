@@ -503,7 +503,6 @@ class TestRefresh:
         prior_result = _as_dict(errored["result"])
         assert len(_as_list(prior_result["groups"])) == 1
 
-        # A subsequent refresh must not be blocked with 409.
         monkeypatch.setattr(fg, "_embed", stub.embed)
         assert authed.put(SETTINGS, json={"embedding_model": "alt-embed"}).status_code == 200
         assert authed.post(REFRESH, json={"last": 10}).status_code == 202
@@ -518,6 +517,21 @@ class TestRefresh:
         session.add(FailureGroupingStateDB(project="p1", status="running"))
         session.commit()
         assert authed.post(REFRESH).status_code == 409
+
+    def test_recover_interrupted_refreshes_frees_the_conflict_guard(
+        self, make_authed_client: MakeAuthedClient, session: Session
+    ) -> None:
+        _seed(session)
+        authed = make_authed_client("u1", session)
+        _enable(authed)
+        session.add(FailureGroupingStateDB(project="p1", status="running"))
+        session.commit()
+
+        assert fg.recover_interrupted_refreshes(session) == 1
+        state = _json_dict(authed.get(STATE))
+        assert state["status"] == "error"
+        assert "restart" in str(state["error"])
+        assert fg.recover_interrupted_refreshes(session) == 0
 
     def test_contrast_examples_never_include_cluster_own_members(
         self,
@@ -669,7 +683,6 @@ class TestAutoIngest:
         assert state is not None
         assert stub.naming_calls == 1
 
-        # Re-ingesting the same run is a no-op with zero duplicate rows.
         calls_before = stub.summary_calls
         _ = fg.ingest_failed_run(
             session, "p1", "r-new-match", chat=stub.chat, embed=stub.embed
@@ -769,6 +782,41 @@ class TestAutoIngest:
         )
         assert stub.naming_calls == 2
 
+    def test_unmatched_runs_stay_newest_first(
+        self,
+        monkeypatch: MonkeyPatchLike,
+        make_authed_client: MakeAuthedClient,
+        session: Session,
+    ) -> None:
+        _seed(session)
+        stub = StubModels()
+        monkeypatch.setattr(fg, "_chat", stub.chat)
+        monkeypatch.setattr(fg, "_embed", stub.embed)
+        authed = make_authed_client("u1", session)
+        _enable(authed)
+
+        future = datetime.now(timezone.utc) + timedelta(seconds=10)
+        _seed_failed_run(
+            session,
+            "r-u1",
+            completed_at=future,
+            failed_checks=[{"name": "final-answer", "reasoning": "no final answer submitted"}],
+        )
+        _seed_failed_run(
+            session,
+            "r-u2",
+            completed_at=future + timedelta(seconds=1),
+            failed_checks=[{"name": "final-answer", "reasoning": "no final answer submitted"}],
+        )
+        for run_id in ("r-u1", "r-u2"):
+            _ = fg.ingest_failed_run(
+                session, "p1", run_id, chat=stub.chat, embed=stub.embed, recluster_threshold=99
+            )
+        result = _as_dict(_json_dict(authed.get(STATE))["result"])
+        assert result["outliers"] == ["r-u2", "r-u1"]
+        outlier_ids = [_as_dict(run)["run_id"] for run in _as_list(result["outlier_runs"])]
+        assert outlier_ids == ["r-u2", "r-u1"]
+
 
 class TestProjectDeletionCleanup:
     def test_reset_clears_state_and_delete_clears_settings_and_key(
@@ -831,7 +879,6 @@ class ChatOnlyStub:
                 for item in _as_list(loads_json(user))
                 if "never submitted" in str(_as_dict(item)["summary"])
             ]
-            # A one-run group, an out-of-range number and a repeat are all dropped.
             return json.dumps(
                 {
                     "groups": [
@@ -887,7 +934,6 @@ class TestChatOnlyGrouping:
         authed = make_authed_client("u1", session)
         _enable_chat_only(authed)
 
-        # An explicit scope reaches the runs that finished before enabling.
         assert authed.post(REFRESH, json={"last": 10}).status_code == 202
         result = _as_dict(_json_dict(authed.get(STATE))["result"])
         groups = _as_list(result["groups"])
@@ -901,7 +947,6 @@ class TestChatOnlyGrouping:
         assert result["threshold"] is None
         assert (stub.grouping_calls, stub.naming_calls, stub.summary_calls) == (1, 0, 3)
 
-        # Summaries are cached, so the preview counts every run as cached.
         preview = _json_dict(authed.post(PREVIEW, json={"last": 10}))
         assert (preview["cached_runs"], preview["uncached_runs"]) == (4, 0)
 
@@ -976,11 +1021,9 @@ class TestResolveAndWindow:
         assert _group_names(body) == []
         resolution = _as_dict(_as_list(body["resolutions"])[0])
         assert (resolution["name"], resolution["run_count"]) == ("Never answers", 2)
-        # Resolving again finds no open runs; an unknown group is a 404 too.
         assert authed.post(RESOLUTIONS, json={"group_name": "Never answers"}).status_code == 404
         assert authed.post(RESOLUTIONS, json={"group_name": "Nope"}).status_code == 404
 
-        # A new failure of the same kind brings the group back with only the new run.
         _seed_failed_run(
             session,
             "r-again",
@@ -992,7 +1035,6 @@ class TestResolveAndWindow:
         assert [_as_dict(run)["run_id"] for run in _as_list(group["runs"])] == ["r-again"]
         assert group["resolved_at"] == resolution["resolved_at"]
 
-        # Reopening puts the resolved runs back.
         reopened = authed.delete(f"{RESOLUTIONS}/{resolution['id']}")
         assert reopened.status_code == 200, reopened.text
         runs = _as_list(_as_dict(_as_list(_as_dict(_json_dict(reopened)["result"])["groups"])[0])["runs"])
@@ -1018,7 +1060,6 @@ class TestResolveAndWindow:
         assert authed.post(REFRESH, json={"last": 10}).status_code == 202
         assert _group_names(_json_dict(authed.get(STATE))) == ["Never answers"]
 
-        # Narrowing the window hides the stored runs at once and keeps a refresh from reaching them.
         saved = authed.put(SETTINGS, json={"window_days": 7})
         assert _json_dict(saved)["window_days"] == 7
         state = _json_dict(authed.get(STATE))
@@ -1028,7 +1069,6 @@ class TestResolveAndWindow:
         assert preview["matched_runs"] == 0
         assert "within the last 7 days" in str(preview["scope"])
 
-        # 0 keeps every run.
         assert _json_dict(authed.put(SETTINGS, json={"window_days": 0}))["window_days"] is None
         assert _group_names(_json_dict(authed.get(STATE))) == ["Never answers"]
 
@@ -1100,11 +1140,9 @@ class TestResolveEdgeCases:
         body = _json_dict(authed.post(RESOLUTIONS, json={"group_name": "X", "run_ids": ["c"]}))
         groups = [_as_dict(group) for group in _as_list(_as_dict(body["result"])["groups"])]
         assert [[_as_dict(run)["run_id"] for run in _as_list(g["runs"])] for g in groups] == [["a"]]
-        # Its run is older than the resolution, so it did not fail again.
         assert groups[0].get("resolved_at") is None
         assert _as_dict(_as_list(body["resolutions"])[0])["description"] == "second"
 
-        # A new run in the first group, which was never resolved, is not "failed again".
         state = session.get(FailureGroupingStateDB, "p1")
         assert state is not None
         session.refresh(state)
@@ -1141,7 +1179,6 @@ class TestResolveEdgeCases:
         session.add(state)
         session.commit()
         assert authed.post(RESOLUTIONS, json={"group_name": "X"}).status_code == 200
-        # Reopening the first resolution brings back "a", which is older than both.
         reopened = _json_dict(authed.delete(f"{RESOLUTIONS}/{first_id}"))
         group = _as_dict(_as_list(_as_dict(reopened["result"])["groups"])[0])
         assert [_as_dict(run)["run_id"] for run in _as_list(group["runs"])] == ["a"]
@@ -1178,7 +1215,6 @@ class TestResolveEdgeCases:
         )
         authed = make_authed_client("u1", session)
 
-        # One run of the group leaves; the rest of the group and the unmatched run stay.
         body = _json_dict(authed.post(RESOLUTIONS, json={"run_ids": ["c"]}))
         result = _as_dict(body["result"])
         groups = _as_list(result["groups"])
@@ -1187,7 +1223,6 @@ class TestResolveEdgeCases:
         resolution = _as_dict(_as_list(body["resolutions"])[0])
         assert (resolution["name"], resolution["run_count"]) == ("X", 1)
 
-        # An unmatched run is resolved the same way, and leaves the unmatched list.
         body = _json_dict(authed.post(RESOLUTIONS, json={"run_ids": ["z"]}))
         result = _as_dict(body["result"])
         assert _as_list(result["outliers"]) == []
@@ -1202,7 +1237,6 @@ class TestResolveEdgeCases:
             session, [{"name": "X", "description": "d", "runs": [self._run("a", 3)]}], outliers=["z"]
         )
         authed = make_authed_client("u1", session)
-        # An id that is stored nowhere is skipped, not an error.
         body = _json_dict(authed.post(RESOLUTIONS, json={"run_ids": ["a", "z", "not-there"]}))
         resolution = _as_dict(_as_list(body["resolutions"])[0])
         assert (resolution["name"], resolution["run_count"]) == ("Selected runs", 2)

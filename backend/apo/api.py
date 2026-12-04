@@ -101,10 +101,14 @@ async def lifespan(app: FastAPI):
     with Session(engine) as session:
         bootstrap_initial_user(session)
     # Orphaned pending automation deliveries are marked error, never retried.
+    # A failure-grouping refresh whose claiming process died is stranded the
+    # same way: still "running", so the 409 guard would never open again.
     from .services.automations import recover_stale_automations
+    from .services.failure_grouping import recover_interrupted_refreshes
 
     with Session(engine) as session:
         recover_stale_automations(session)
+        recover_interrupted_refreshes(session)
     from .services.agent_task_scheduler import start_schedule_dispatcher, stop_schedule_dispatcher
     from .services.retention import start_retention_loop, stop_retention_loop
     from .services.trace_ingestion_queue import (

@@ -9,9 +9,6 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# A stub docker: every call is logged on one line, and a call that renders the
-# config (without --quiet) lists two services that build an image.
-# DOCKER_CONFIG_FAILS makes that render fail, as docker does for a bad argument.
 mkdir -p "$TMP/bin"
 cat > "$TMP/bin/docker" <<STUB
 #!/usr/bin/env bash

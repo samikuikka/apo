@@ -178,7 +178,6 @@ async def resolve_failure_group(
     resolved_by = actor.user_id if actor else None
     try:
         state = (
-            # Ids alone also reach unmatched runs.
             resolve_runs(session, project_id, body.run_ids or [], resolved_by)
             if body.group_name is None
             else resolve_group(session, project_id, body.group_name, body.run_ids, resolved_by)
