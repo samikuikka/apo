@@ -139,14 +139,12 @@ describe("FailureGroupsExperience", () => {
     const unmatchedTile = screen.getByRole("button", { name: "Unmatched, 8 runs" });
     expect(unmatchedTile.getAttribute("title")).toContain("80% of failures");
 
-    // Table rows carry their group's own category token, not hardcoded group 0.
     const swatches = [...container.querySelectorAll("tbody td:first-child span.h-2.w-2")].map(
       (el) => (el as HTMLElement).style.backgroundColor,
     );
     expect(swatches).toContain("var(--category-1)");
     expect(swatches).toContain("var(--category-2)");
 
-    // Clicking Unmatched shows both hydrated outlier_runs and legacy id-only outliers as clickable links.
     fireEvent.click(unmatchedTile);
     const hydratedLink = screen.getByRole("link", { name: "task-out-1" });
     expect(hydratedLink.getAttribute("href")).toBe("/project/p1/runs/task/run-out-1");
@@ -169,7 +167,6 @@ describe("FailureGroupsExperience", () => {
     await waitFor(() => {
       expect(screen.getByRole("alert").textContent).toContain("403 forbidden");
     });
-    // Existing groups remain visible after a failed refresh.
     expect(screen.getByRole("link", { name: "task-g0" })).toBeTruthy();
   });
 
@@ -204,19 +201,16 @@ describe("FailureGroupsExperience", () => {
       <FailureGroupsExperience projectId="p1" initialSettings={ENABLED_SETTINGS} initialState={mixed} />,
     );
 
-    // Failed (the default): the errored-only group is gone and counts are failed runs only.
     expect(screen.queryByRole("button", { name: /^Seat occupied/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Skipped the guide, 2 runs" })).toBeTruthy();
     expect(screen.getByText(/3 failed runs · 1 mode · 1 unmatched/)).toBeTruthy();
 
-    // Picking a group, then a filter that empties it, lets the group go.
     fireEvent.click(screen.getByRole("button", { name: "Skipped the guide, 2 runs" }));
     fireEvent.click(screen.getByRole("button", { name: "Errored" }));
     expect(screen.queryByRole("button", { name: "Clear group filter" })).not.toBeNull();
     expect(screen.getByRole("button", { name: "Seat occupied, 2 runs" })).toBeTruthy();
     expect(screen.getByText(/4 errored runs · 2 modes · 1 unmatched/)).toBeTruthy();
 
-    // All shows every run again.
     fireEvent.click(screen.getByRole("button", { name: "All" }));
     expect(screen.getByRole("button", { name: "Skipped the guide, 3 runs" })).toBeTruthy();
     expect(screen.getByText(/7 runs · 2 modes · 2 unmatched/)).toBeTruthy();

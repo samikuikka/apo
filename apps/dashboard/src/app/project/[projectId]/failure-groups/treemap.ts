@@ -110,7 +110,6 @@ const NAME_CHAR_PX = { large: 10, medium: 7.6, small: 6.8, tiny: 6.2 } as const;
 const COUNT_PX = { large: 32, medium: 24, small: 18, tiny: 0 } as const;
 const SHARE_LINE_PX = 16;
 const SHARE_GAP_PX = 2;
-/** Large tiles also carry the two-line description at their bottom. */
 const DESCRIPTION_PX = 4 + 2 * 16;
 
 /**

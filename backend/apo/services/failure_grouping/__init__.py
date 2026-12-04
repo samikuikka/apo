@@ -97,6 +97,7 @@ __all__ = [
     "ingest_failed_run",
     "preview_refresh",
     "project_lock",
+    "recover_interrupted_refreshes",
     "refresh_groups",
     "update_settings",
 ]
@@ -202,6 +203,22 @@ def claim_refresh_slot(session: Session, project: str) -> FailureGroupingStateDB
     session.commit()
     session.expire(existing)
     return get_state(session, project)
+
+
+def recover_interrupted_refreshes(session: Session) -> int:
+    """Mark refreshes stranded as ``running`` by a process restart as errored.
+
+    A refresh runs only in the background of the process that claimed it, so
+    at boot none can legitimately be running; without this sweep a restart
+    mid-refresh would leave the 409 guard on forever.
+    """
+    result = session.exec(
+        update(FailureGroupingStateDB)
+        .where(col(FailureGroupingStateDB.status) == "running")
+        .values(status="error", error="refresh interrupted by a backend restart")
+    )
+    session.commit()
+    return result.rowcount
 
 
 def preview_refresh(
@@ -496,7 +513,6 @@ def ingest_failed_run(
     cache_as_objects: dict[str, object] = dict(cache)
     best_index: int | None = None
     if uses_embeddings:
-        # Pick the closest existing group whose centroid meets the threshold.
         best_similarity = SIMILARITY_THRESHOLD
         for idx, group in enumerate(groups):
             centroid = group_centroid(group, cache_as_objects)
@@ -525,7 +541,7 @@ def ingest_failed_run(
         group["runs"] = existing_runs
         group["size"] = len(existing_runs)
     else:
-        outliers.append(evidence.run.id)
+        outliers.insert(0, evidence.run.id)
         outlier_runs.insert(0, payload)
         unmatched_since_recluster += 1
 

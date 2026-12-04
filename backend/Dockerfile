@@ -12,7 +12,6 @@
 #   docker compose build
 # (the compose files set context: .. and dockerfile: backend/Dockerfile)
 
-# ---- SDK manifest with the release version zeroed ----
 # An SDK release changes only the version line of the SDK manifest, and every
 # install keyed on that manifest would re-run on each release. Zeroing the
 # version turns the manifest into an input the installs can cache on: a copy

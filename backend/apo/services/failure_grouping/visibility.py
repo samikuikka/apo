@@ -326,6 +326,5 @@ def _parse_time(value: object) -> datetime | None:
         return None
 
 
-# Name and description for a resolution that cannot take them from one group.
 UNMATCHED_RUNS = ("Unmatched runs", "")
 SELECTED_RUNS = ("Selected runs", "")
