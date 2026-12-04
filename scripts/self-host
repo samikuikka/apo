@@ -37,7 +37,7 @@ Options:
 
 Environment:
   APO_BUILD_CACHE_KEEP_GB     Build-cache cap kept after `up --build`
-                              (default 10; 0 disables pruning)
+                              (default 25; 0 disables pruning)
 EOF
 }
 
@@ -59,22 +59,39 @@ _reject_non_regular() {
 _gen_secret() { openssl rand -hex 32; }
 
 # Rebuilds leave two kinds of leftover behind: the previous build's now
-# untagged (dangling) images, and build-cache layers that Docker keeps
-# forever without a cap — a month of deploys piled up 68 GB on a small
-# server. Run after every `up --build` so disk usage stays bounded.
-# APO_BUILD_CACHE_KEEP_GB (host env, default 10) caps how much recent
-# cache to keep for fast incremental rebuilds; set 0 to skip pruning.
+# untagged (dangling) images, and build-cache records that Docker keeps
+# until something prunes them: a month of deploys piled up 68 GB on a
+# small server. Run after every `up --build` so disk usage stays bounded.
+#
+# The cap has to clear one full set of build layers by a wide margin.
+# Pruning removes the least recently used records first, and a cache hit
+# does not count as use, so once the cache is over the cap the cleanup
+# eats into layers the next deploy needs. One set for the three images
+# takes about 15 GB; with a 10 GB cap every cleanup made the next deploy
+# a full rebuild, 13 minutes instead of 2 to 3.
+#
+# The package stores (the pnpm, npm, and pip cache mounts) are excluded.
+# They are small, never go stale, and losing them means downloading every
+# package again. Docker versions without the type filter (BuildKit before
+# v0.17) get the plain cap instead.
+# APO_BUILD_CACHE_KEEP_GB (host env, default 25) is the cap; 0 skips pruning.
 _prune_build_artifacts() {
-  local keep="${APO_BUILD_CACHE_KEEP_GB:-10}"
+  local keep="${APO_BUILD_CACHE_KEEP_GB:-25}"
   [[ "$keep" == "0" ]] && return 0
   if ! docker image prune -f >/dev/null 2>&1; then
-    _err "up: warning: dangling-image prune failed — continuing"
+    _err "up: warning: dangling-image prune failed, continuing"
   fi
-  if ! docker builder prune -f --keep-storage "${keep}GB" >/dev/null 2>&1; then
-    _err "up: warning: build-cache prune failed (Docker < 23 ignores --keep-storage) — cache left uncapped"
-    return 0
+  local out
+  # --max-used-space is the documented cap on current Docker. --keep-storage
+  # is its predecessor and the only form older Docker accepts.
+  if ! out="$(docker builder prune -f --max-used-space "${keep}GB" --filter 'type!=exec.cachemount' 2>&1)"; then
+    if ! out="$(docker builder prune -f --keep-storage "${keep}GB" 2>&1)"; then
+      _err "up: warning: build-cache prune failed, cache left uncapped"
+      return 0
+    fi
   fi
-  _ok "up: pruned dangling images; build cache capped at ${keep}GB"
+  local freed; freed="$(awk '/^Total:/ {print $2}' <<<"$out" | tail -1)"
+  _ok "up: pruned dangling images; build cache capped at ${keep}GB (freed ${freed:-0})"
 }
 
 _PARSE_KEY=""; _PARSE_VAL=""
