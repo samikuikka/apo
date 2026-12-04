@@ -108,13 +108,16 @@ Docker itself grows too: every `./scripts/self-host up --build` leaves the
 previous build's untagged images and a layer of build cache, and Docker
 never caps either on its own, a month of deploys on a small server piled
 up 68 GB of cache. `up --build` prunes dangling images and caps the build
-cache at 10 GB after every deploy; raise, lower, or disable the cap with
+cache at 25 GB after every deploy; raise, lower, or disable the cap with
 the `APO_BUILD_CACHE_KEEP_GB` host environment variable (`0` disables).
 
-The cache also holds the pnpm, npm, and pip package stores that make a
-rebuild after a dependency bump copy packages instead of downloading them.
-They count toward the same cap, and a lower cap makes rebuilds slower, not
-broken: an evicted store is simply downloaded again on the next build.
+Keep the cap well above one full set of build layers, about 15 GB for the
+three images. The cleanup removes the least recently used records first,
+and reusing a cached layer does not count as use, so a lower cap makes
+every cleanup throw away layers the next deploy needs, and each deploy
+becomes a full rebuild (13 minutes instead of 2 to 3 on a 4-core server).
+The pnpm, npm, and pip package stores are never pruned: they are small,
+never go stale, and losing them means downloading every package again.
 
 ## Per-project overrides
 

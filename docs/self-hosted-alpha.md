@@ -206,6 +206,13 @@ local store instead of downloading them again. The first build after a
 Dockerfile changes is a full one; later builds reuse everything that did not
 change.
 
+The cleanup that `up --build` runs afterwards keeps up to 25 GB of build
+cache (`APO_BUILD_CACHE_KEEP_GB`) and never removes the package stores.
+Keep that cap well above one full set of build layers, about 15 GB. A lower
+cap turns each deploy into a full rebuild: the cleanup then removes layers
+the next deploy still needs, because it drops the least recently used
+records first and reusing a cached layer does not count as use.
+
 ## Readiness endpoint
 
 `GET /health/ready` is the operator-grade probe. It returns 200 when the deployment is actually usable and 503 otherwise. Checks include:
