@@ -178,7 +178,6 @@ export default function FailureGroupsExperience({
         selection={effectiveSelection}
         statusFilter={statusFilter}
         projectId={projectId}
-        windowDays={settings?.window_days ?? null}
         acting={acting}
         onToggle={toggle}
         onStatusFilterChange={changeStatusFilter}
@@ -238,7 +237,6 @@ function ActiveGroupsBody({
   selection,
   statusFilter,
   projectId,
-  windowDays,
   acting,
   onToggle,
   onStatusFilterChange,
@@ -251,7 +249,6 @@ function ActiveGroupsBody({
   selection: Selection;
   statusFilter: StatusFilter;
   projectId: string;
-  windowDays: number | null;
   acting: boolean;
   onToggle: (next: Picked) => void;
   onStatusFilterChange: (next: StatusFilter) => void;
@@ -263,7 +260,6 @@ function ActiveGroupsBody({
 
   if (result && (hasGroups || hasOutliers)) {
     const visible = visibleResult(result, statusFilter);
-    const visibleModes = visible.groups.filter((group) => group.size > 0).length;
     const shown =
       visible.groups.reduce((sum, group) => sum + group.size, 0) + visible.outliers.length;
     const runLabel = statusFilter === "all" ? "" : `${STATUS_LABEL[statusFilter].toLowerCase()} `;
@@ -274,9 +270,7 @@ function ActiveGroupsBody({
     return (
       <>
         <p className="mt-4 text-xs text-muted-foreground">
-          {shown} {runLabel}{shown === 1 ? "run" : "runs"} · {visibleModes}{" "}
-          {visibleModes === 1 ? "mode" : "modes"} · {visible.outliers.length} unmatched
-          {windowDays ? ` · last ${windowDays} days` : ""}
+          {shown} {runLabel}{shown === 1 ? "run" : "runs"}
           {state?.refreshed_at ? ` · refreshed ${formatTaskRunRelativeTime(state.refreshed_at)}` : ""}
         </p>
         {hasGroups && shown === 0 ? (
