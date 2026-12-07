@@ -273,7 +273,6 @@ def _stored_groups(state: FailureGroupingStateDB) -> list[dict[str, object]]:
 
 
 def _open_run_ids(runs: object, wanted: set[str] | None, already: set[str]) -> list[str]:
-    """Ids of stored runs that are not resolved yet and, when given, are wanted."""
     return [
         run_id
         for value in as_list(runs) or []

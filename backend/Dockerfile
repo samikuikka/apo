@@ -175,7 +175,6 @@ RUN --mount=type=cache,target=/root/.npm,sharing=locked \
     && npm install --omit=dev --no-audit --no-fund --package-lock=false
 COPY --from=agent-task-builder /workspace/packages/sdk/dist /app/_sdk-source/dist
 
-# agent-task runtime bundle built in the first stage.
 COPY --chown=appuser:appuser --from=agent-task-builder \
     /workspace/packages/sdk/dist/agent-task-runtime /app/agent-task-runtime
 
