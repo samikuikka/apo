@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import type {
@@ -18,6 +18,7 @@ import {
   updateSavedView,
 } from "@/lib/agent-task-view-api";
 
+import type { MainCohort } from "./remembered-task-filters";
 import { MAIN_VIEW_ID, type ViewTab } from "./task-list-shared";
 
 /**
@@ -66,27 +67,28 @@ export function useEvidenceViews({
     fetchSavedViews(projectId)
       .then((saved) => {
         if (cancelled) return;
-        const loaded = [
-          { id: MAIN_VIEW_ID, label: "Main", model: null, effort: null, since: null, provider: null },
-          ...saved.map((v) => ({
+        const savedTabs = saved.map((v) => ({
             id: v.id,
             label: v.label,
             model: v.model,
             effort: v.effort,
             since: v.since,
             provider: v.provider ?? null,
-          })),
-        ];
-        setViews(loaded);
-        // A ?view= that no longer exists (deleted view, stale bookmark) falls
-        // back to Main instead of highlighting a ghost tab.
-        if (initialViewId && !loaded.some((v) => v.id === initialViewId)) {
-          setActiveViewId(MAIN_VIEW_ID);
-        }
+        }));
+        // Main is never stored server-side: keep the one on screen, which
+        // may already carry a cohort.
+        setViews((prev) => [...prev.filter((v) => v.id === MAIN_VIEW_ID), ...savedTabs]);
+        // An active tab that no longer exists (deleted view, stale bookmark
+        // or remembered id) falls back to Main instead of a ghost tab.
+        setActiveViewId((current) =>
+          current === MAIN_VIEW_ID || savedTabs.some((v) => v.id === current)
+            ? current
+            : MAIN_VIEW_ID,
+        );
       })
       .catch(() => { /* saved views are best-effort; fall back to Main only */ });
     return () => { cancelled = true; };
-  }, [projectId, isDemoProject, initialViewId]);
+  }, [projectId, isDemoProject]);
 
   // When the active tab is a derived view, fetch its scoped stats and overlay
   // them. Main reuses the server-provided all-history stats (viewStats = null).
@@ -146,6 +148,9 @@ export function useEvidenceViews({
       updateSavedView(projectId, activeViewId, patch).catch(() => {});
     }
   };
+  const setMainCohort = useCallback((cohort: MainCohort) => {
+    setViews((prev) => prev.map((v) => (v.id === MAIN_VIEW_ID ? { ...v, ...cohort } : v)));
+  }, []);
   const duplicateActive = async () => {
     if (isDemoProject || addingTab) return;
     setAddingTab(true);
@@ -207,6 +212,7 @@ export function useEvidenceViews({
     viewStatsLoading,
     effectiveTasks,
     updateActiveView,
+    setMainCohort,
     duplicateActive,
     closeView,
     setModelArchivedState,
