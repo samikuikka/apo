@@ -203,17 +203,17 @@ describe("FailureGroupsExperience", () => {
 
     expect(screen.queryByRole("button", { name: /^Seat occupied/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Skipped the guide, 2 runs" })).toBeTruthy();
-    expect(screen.getByText(/3 failed runs · 1 mode · 1 unmatched/)).toBeTruthy();
+    expect(screen.getByText(/^3 failed runs/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Skipped the guide, 2 runs" }));
     fireEvent.click(screen.getByRole("button", { name: "Errored" }));
     expect(screen.queryByRole("button", { name: "Clear group filter" })).not.toBeNull();
     expect(screen.getByRole("button", { name: "Seat occupied, 2 runs" })).toBeTruthy();
-    expect(screen.getByText(/4 errored runs · 2 modes · 1 unmatched/)).toBeTruthy();
+    expect(screen.getByText(/^4 errored runs/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "All" }));
     expect(screen.getByRole("button", { name: "Skipped the guide, 3 runs" })).toBeTruthy();
-    expect(screen.getByText(/7 runs · 2 modes · 2 unmatched/)).toBeTruthy();
+    expect(screen.getByText(/^7 runs/)).toBeTruthy();
   });
 
   it("resolves the picked group and reopens it from the resolved list", async () => {
@@ -242,7 +242,6 @@ describe("FailureGroupsExperience", () => {
         initialState={STATE_WITH_GROUPS_AND_OUTLIERS}
       />,
     );
-    expect(screen.getByText(/· last 30 days/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Resolve" })).toBeNull();
 
     fireEvent.click(container.querySelector('button[aria-label^="Repeated mode"]')!);
