@@ -122,7 +122,9 @@ export interface TraceStepOptions
    * `served_model` (the model the provider reports as having served the
    * call) becomes `gen_ai.response.model` — a gateway fallback diverges
    * from the requested model, and this is the only field that tells them
-   * apart.
+   * apart. `provider`, `api_provider`, `serving_host` and `route` are what
+   * a gateway's response reported about who served the call, and replace
+   * what the span started with.
    */
   usage?: (
     result: unknown,
@@ -132,6 +134,10 @@ export interface TraceStepOptions
     cache_read_tokens?: number;
     cache_creation_tokens?: number;
     served_model?: string;
+    provider?: string;
+    api_provider?: string;
+    serving_host?: string;
+    route?: string;
   } | undefined;
 }
 

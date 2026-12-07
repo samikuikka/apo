@@ -673,7 +673,8 @@ function createJudgeMethod(
     const context = judgeScopeToContext(judgeScope);
     // The judge call's serving host, from the endpoint it actually fetches
     // (issue #307) — OpenRouter and friends are a different host from the
-    // model under test and must not blend into it.
+    // model under test and must not blend into it. A gateway that reports
+    // who served the call replaces this guess when the span ends.
     const judgeServing = servingHostFromBaseURL(effective.baseURL);
 
     const secondJudgeValue = opts?.secondJudgeValue;
@@ -785,6 +786,7 @@ function createJudgeMethod(
             // judge call and trace rollups count its spend (issue #288).
             model: effective.model,
             ...judgeServing,
+            ...(judgeServing.provider ? { api_provider: judgeServing.provider } : {}),
             input: { model: effective.model, instruction },
             summarize: (r: unknown) => {
               const res = r as { pass?: boolean; reasoning?: string; unavailable?: boolean };
@@ -800,6 +802,9 @@ function createJudgeMethod(
               };
             },
             usage: (r: unknown) => {
+              const serving = (
+                r as { serving?: { provider?: string; host?: string; route?: string } }
+              )?.serving;
               const judgeMeta = (
                 r as {
                   judge?: {
@@ -834,6 +839,11 @@ function createJudgeMethod(
                 ...(judgeMeta?.served_model
                   ? { served_model: judgeMeta.served_model }
                   : {}),
+                ...(serving?.provider
+                  ? { provider: serving.provider, api_provider: serving.provider }
+                  : {}),
+                ...(serving?.host ? { serving_host: serving.host } : {}),
+                ...(serving?.route ? { route: serving.route } : {}),
               };
             },
           },

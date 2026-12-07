@@ -36,10 +36,21 @@ const judgeConfig = {
   apiKey: "secret",
 };
 
+type Serving = {
+  provider?: string;
+  api_provider?: string;
+  serving_host?: string;
+  route?: string;
+};
+
+type StepUsage = { prompt_tokens?: number; completion_tokens?: number } & Serving;
+
 type StepRecord = {
   name: string | undefined;
   model: string | undefined;
-  usage: { prompt_tokens?: number; completion_tokens?: number } | undefined;
+  /** What the span knows of its serving when it opens. */
+  start: Serving;
+  usage: StepUsage | undefined;
   spanId: string;
 };
 
@@ -52,12 +63,10 @@ function recordingTracer() {
   let next = 0;
   const tracer = {
     async step<T>(
-      options: {
+      options: Serving & {
         step_name?: string;
         model?: string;
-        usage?: (
-          result: unknown,
-        ) => { prompt_tokens?: number; completion_tokens?: number } | undefined;
+        usage?: (result: unknown) => StepUsage | undefined;
       },
       fn: (spanId: string) => Promise<T>,
     ): Promise<T> {
@@ -65,6 +74,12 @@ function recordingTracer() {
       const record: StepRecord = {
         name: options.step_name,
         model: options.model,
+        start: {
+          ...(options.provider ? { provider: options.provider } : {}),
+          ...(options.api_provider ? { api_provider: options.api_provider } : {}),
+          ...(options.serving_host ? { serving_host: options.serving_host } : {}),
+          ...(options.route ? { route: options.route } : {}),
+        },
         usage: undefined,
         spanId,
       };
@@ -158,6 +173,79 @@ describe("judge-span spend attribution (issue #288)", () => {
     expect(judgeStep?.model).toBe("test/judge");
     expect(judgeStep?.usage).toEqual({ prompt_tokens: 12, completion_tokens: 4 });
     expect(result?.judge?.model).toBe("test/judge");
+  });
+
+  it("t.judge: a LiteLLM gateway's response headers name who served the call", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          {
+            choices: [{ message: { content: JSON.stringify({ pass: true, reasoning: "fine" }) } }],
+            usage: { prompt_tokens: 12, completion_tokens: 4 },
+          },
+          {
+            headers: {
+              "x-litellm-model-id": "0f3a",
+              "x-litellm-model-group": "fast-judge",
+              "llm_provider-anthropic-organization-id": "org",
+            },
+          },
+        ),
+      ),
+    );
+    const { tracer, steps } = recordingTracer();
+    defineCheck("quality", async (t) => {
+      await t.judge("complete answer", "PASS when complete");
+    });
+
+    await runTraceChecks({
+      snapshot: emptySnapshot,
+      deliverables: {},
+      judgeConfig: { ...judgeConfig, baseURL: "https://llm.gateway.test/v1" },
+      judgeTracer: tracer,
+    });
+
+    const judgeStep = steps.find((s) => s.name === "judge:quality");
+    // The baseURL only names the gateway's address; that is all the span
+    // knows at start.
+    expect(judgeStep?.start).toEqual({
+      provider: "gateway.test",
+      api_provider: "gateway.test",
+      route: "llm.gateway.test",
+    });
+    // The gateway's own report replaces it when the span ends.
+    expect(judgeStep?.usage).toEqual({
+      prompt_tokens: 12,
+      completion_tokens: 4,
+      provider: "litellm",
+      api_provider: "litellm",
+      serving_host: "api.anthropic.com",
+      route: "fast-judge",
+    });
+  });
+
+  it("t.judge: a response that reports no gateway leaves the baseURL host standing", async () => {
+    stubJudgeResponse(JSON.stringify({ pass: true, reasoning: "fine" }));
+    const { tracer, steps } = recordingTracer();
+    defineCheck("quality", async (t) => {
+      await t.judge("complete answer", "PASS when complete");
+    });
+
+    await runTraceChecks({
+      snapshot: emptySnapshot,
+      deliverables: {},
+      judgeConfig,
+      judgeTracer: tracer,
+    });
+
+    const judgeStep = steps.find((s) => s.name === "judge:quality");
+    expect(judgeStep?.start).toEqual({
+      provider: "judge.test",
+      api_provider: "judge.test",
+      route: "judge.test",
+    });
+    expect(judgeStep?.usage).toEqual({ prompt_tokens: 12, completion_tokens: 4 });
   });
 
   it("t.agent: the span carries the session's tokens; its tool calls nest under it", async () => {
