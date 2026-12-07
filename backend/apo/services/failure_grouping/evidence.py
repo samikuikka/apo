@@ -16,6 +16,9 @@ from apo.models.db import (
     OtlpSpanDB,
 )
 
+from apo.services.judge_span_links import JUDGE_STEP_PREFIXES
+from apo.services.otel_normalization._shared import extract_harness, extract_output
+
 from .visibility import window_cutoff
 from .types import (
     MAX_REPLY_CHARS,
@@ -34,6 +37,11 @@ from .types import (
 _QUERY_CHUNK_SIZE = 200
 _LEGACY_TOOL_SPAN_NAMES = frozenset(
     {"run_python", "read_file", "list_files", "search_content"}
+)
+# The run's checks and judges report in the agent's trace, and their verdict text is not something the agent said.
+_GRADING_SPAN_PREFIXES = ("check:", "checks.run", *JUDGE_STEP_PREFIXES)
+_MODEL_REPLY_OPERATIONS = frozenset(
+    {"chat", "text_completion", "generate_content", "invoke_agent"}
 )
 
 
@@ -239,13 +247,22 @@ def _extract_span_behavior(rows: list[tuple[str, object]]) -> SpanBehavior:
     last_reply = ""
     for span_name, attributes in rows:
         attrs = as_dict(attributes) or {}
+        if span_name.startswith(_GRADING_SPAN_PREFIXES) or extract_harness(attrs):
+            continue
         tool_label = _tool_label(span_name, attrs)
         if tool_label:
             tools.append(tool_label)
-        reply = attrs.get("ai.response.text") or attrs.get("gen_ai.response.text")
+        reply = _agent_reply(attrs)
         if reply:
             last_reply = trim_text(reply, MAX_REPLY_CHARS)
     return {"tool_sequence": tools[:MAX_TOOLS_IN_INPUT], "last_reply": last_reply}
+
+
+def _agent_reply(attrs: dict[str, object]) -> object:
+    reply = attrs.get("ai.response.text") or attrs.get("gen_ai.response.text")
+    if reply or attrs.get("gen_ai.operation.name") not in _MODEL_REPLY_OPERATIONS:
+        return reply
+    return (extract_output(attrs) or {}).get("text")
 
 
 def _tool_label(span_name: str, attrs: dict[str, object]) -> str | None:

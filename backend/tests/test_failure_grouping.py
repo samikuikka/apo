@@ -643,6 +643,63 @@ class TestRefresh:
         assert 'sql_query({"q":"SELECT 1"})' in stub.seen_inputs[0]
         assert "could not locate table" in stub.seen_inputs[0]
 
+    def test_final_reply_is_the_agents_and_not_a_check_or_judge_verdict(
+        self,
+        monkeypatch: MonkeyPatchLike,
+        make_authed_client: MakeAuthedClient,
+        session: Session,
+    ) -> None:
+        _seed(session)
+        ts = NOW - timedelta(hours=2)
+        _seed_failed_run(session, "r-graded", completed_at=ts, trace_run_id="trace-2")
+        spans: list[tuple[str, dict[str, object]]] = [
+            (
+                "gen_ai.chat some-model",
+                {
+                    "gen_ai.operation.name": "chat",
+                    "gen_ai.output.messages": json.dumps(
+                        [{"role": "assistant", "parts": [{"type": "text", "content": "Here is the clause."}]}]
+                    ),
+                },
+            ),
+            (
+                "sim-user",
+                {
+                    "apo.harness": True,
+                    "gen_ai.operation.name": "chat",
+                    "gen_ai.output.messages": json.dumps([{"role": "assistant", "content": "Still wrong."}]),
+                },
+            ),
+            ("checks.run", {"gen_ai.response.text": "0/1 checks passed"}),
+            ("check:the ticket describes the problem", {"gen_ai.response.text": "The value to evaluate is empty."}),
+            ("judge:the ticket describes the problem", {"gen_ai.response.text": "No value was provided to evaluate."}),
+        ]
+        for index, (span_name, attributes) in enumerate(spans):
+            session.add(
+                OtlpSpanDB(
+                    project_id="p1",
+                    trace_id="trace-2",
+                    span_id=f"span-{index}",
+                    span_name=span_name,
+                    start_time=ts + timedelta(seconds=index),
+                    attributes=attributes,
+                )
+            )
+        session.commit()
+
+        stub = StubModels()
+        monkeypatch.setattr(fg, "_chat", stub.chat)
+        monkeypatch.setattr(fg, "_embed", stub.embed)
+        _point_background_task_at_test_db(monkeypatch)
+        authed = make_authed_client("u1", session)
+        _enable(authed)
+
+        assert authed.post(REFRESH, json={"last": 10}).status_code == 202
+        assert len(stub.seen_inputs) == 1
+        assert "final reply: Here is the clause." in stub.seen_inputs[0]
+        assert "Still wrong." not in stub.seen_inputs[0]
+        assert "evaluate" not in stub.seen_inputs[0]
+
 
 class TestAutoIngest:
     def test_skips_old_runs_and_assigns_new_matching_run_without_renaming(
