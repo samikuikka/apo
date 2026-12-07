@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   archivedTaskToSummary,
@@ -25,6 +25,10 @@ import { RunLabelsDialog } from "./components/RunLabelsDialog";
 import { TasksToolbar } from "./components/TasksToolbar";
 import { useEvidenceViews } from "./components/use-evidence-views";
 import { fetchTaskHostFacets } from "@/lib/agent-task-view-api";
+import {
+  loadRememberedTaskFilters,
+  saveRememberedTaskFilters,
+} from "./components/remembered-task-filters";
 import { useTaskSelection } from "./components/use-task-selection";
 import { useTaskRunActions } from "./components/use-task-run-actions";
 import { executorRunWarning, useConnectedExecutorState } from "./components/executor-run-warning";
@@ -131,6 +135,7 @@ export function AgentTasksClient({
     viewStatsLoading,
     effectiveTasks,
     updateActiveView,
+    setMainCohort,
     duplicateActive,
     closeView,
     setModelArchivedState,
@@ -148,6 +153,52 @@ export function AgentTasksClient({
       activeViewId === MAIN_VIEW_ID ? null : activeViewId,
     );
   }, [activeViewId]);
+
+  // Search, status, the active tab and Main's cohort are remembered per
+  // project, so opening Tasks from the nav shows what was last set. A param
+  // in the URL wins over its remembered value, so a shared link shows what
+  // it names. Storage is browser-only: restore on mount, before paint.
+  const [rememberedFor, setRememberedFor] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    const remembered = loadRememberedTaskFilters(projectId);
+    const url = new URLSearchParams(window.location.search);
+    if (remembered) {
+      if (!url.has("q") && remembered.q) setQuery(remembered.q);
+      if (!url.has("status") && remembered.status) {
+        setStatusParamState(remembered.status);
+        setSearchParamShallow("status", remembered.status);
+      }
+      if (!url.has("view") && remembered.view) setActiveViewId(remembered.view);
+      setMainCohort(remembered.main);
+    }
+    setRememberedFor(projectId);
+  }, [projectId, setQuery, setActiveViewId, setMainCohort]);
+  const mainView = views.find((v) => v.id === MAIN_VIEW_ID);
+  const mainModel = mainView?.model ?? null;
+  const mainEffort = mainView?.effort ?? null;
+  const mainSince = mainView?.since ?? null;
+  const mainProvider = mainView?.provider ?? null;
+  useEffect(() => {
+    // Gated on the restore, so the empty first render never overwrites
+    // what is stored.
+    if (rememberedFor !== projectId) return;
+    saveRememberedTaskFilters(projectId, {
+      q: query,
+      status: statusParam,
+      view: activeViewId === MAIN_VIEW_ID ? null : activeViewId,
+      main: { model: mainModel, effort: mainEffort, since: mainSince, provider: mainProvider },
+    });
+  }, [
+    rememberedFor,
+    projectId,
+    query,
+    statusParam,
+    activeViewId,
+    mainModel,
+    mainEffort,
+    mainSince,
+    mainProvider,
+  ]);
 
   // The active tab is a model/effort/date cohort. Publish it so the Runs nav
   // link opens the same cohort instead of the unfiltered run list; Main

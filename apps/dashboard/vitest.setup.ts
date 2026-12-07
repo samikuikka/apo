@@ -1,4 +1,13 @@
 import "@testing-library/jest-dom/vitest";
+import { afterEach } from "vitest";
+
+// Pages remember view state (filters, collapsed folders) in localStorage;
+// one test's leftovers must not filter the next test's render.
+afterEach(() => {
+  try {
+    localStorage.clear();
+  } catch {}
+});
 
 globalThis.ResizeObserver = class ResizeObserver {
   observe() {}
