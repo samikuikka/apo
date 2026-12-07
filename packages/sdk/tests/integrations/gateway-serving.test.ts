@@ -72,6 +72,47 @@ describe("servingFromResponse", () => {
     expect(serving).toEqual({ provider: "litellm", route: "litellm:dep-1" });
   });
 
+  it("routes by LiteLLM's model group when the proxy names one", () => {
+    const serving = servingFromResponse(
+      {},
+      fakeHeaders({
+        "x-litellm-model-id": "0f3a9c",
+        "x-litellm-model-group": "fast-chat",
+        "x-litellm-model-api-base": "https://api.fireworks.ai/inference/v1",
+      }),
+    );
+    expect(serving).toEqual({
+      provider: "litellm",
+      host: "api.fireworks.ai",
+      route: "fast-chat",
+    });
+  });
+
+  it("recognises the upstream by its passed-on headers when LiteLLM sends no api-base", () => {
+    expect(
+      servingFromResponse(
+        {},
+        fakeHeaders({
+          "x-litellm-model-id": "dep-1",
+          "llm_provider-anthropic-organization-id": "org",
+        }),
+      ),
+    ).toEqual({
+      provider: "litellm",
+      host: "api.anthropic.com",
+      route: "litellm:dep-1@api.anthropic.com",
+    });
+    expect(
+      servingFromResponse(
+        {},
+        fakeHeaders({
+          "x-litellm-model-id": "dep-2",
+          "llm_provider-x-amzn-requestid": "req",
+        }),
+      ).host,
+    ).toBe("bedrock");
+  });
+
   it("returns nothing when the gateway reports nothing", () => {
     expect(servingFromResponse({}, null)).toEqual({});
     expect(servingFromResponse({}, fakeHeaders({}))).toEqual({});

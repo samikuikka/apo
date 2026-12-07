@@ -78,7 +78,11 @@ export function emitGenerationAndTools(
     completion_tokens: opts.completionTokens,
     reasoning_tokens: opts.reasoningTokens,
     served_model: opts.servedModel,
-    ...(opts.servedProvider ? { provider: opts.servedProvider } : {}),
+    // A gateway that names itself is the service the harness called, which
+    // a baseURL on the operator's own domain could not say.
+    ...(opts.servedProvider
+      ? { provider: opts.servedProvider, api_provider: opts.servedProvider }
+      : {}),
     // serving_host is only the upstream the gateway names; the gateway
     // itself is the API provider and must never land here.
     ...(opts.servedHost ? { serving_host: opts.servedHost } : {}),
@@ -176,8 +180,12 @@ export function servingHostFromBaseURL(
  * the baseURL only ever names the gateway. Priority:
  *   1. OpenRouter's opt-in `openrouter_metadata.endpoints.available[selected]`
  *      (send `X-OpenRouter-Metadata: enabled` to receive it).
- *   2. LiteLLM's response headers: `x-litellm-model-id` (the deployment)
- *      and `x-litellm-model-api-base` (the upstream actually called).
+ *   2. LiteLLM's response headers. The route is `x-litellm-model-group`,
+ *      the name the proxy's config gives the deployment group, and without
+ *      it `x-litellm-model-id` (the deployment). The host is
+ *      `x-litellm-model-api-base` (the upstream actually called); a route
+ *      that sends none is recognised by the upstream's own response headers,
+ *      which LiteLLM passes on under an `llm_provider-` prefix.
  * Returns {} when the gateway reports nothing — unknown stays unknown.
  */
 export function servingFromResponse(
@@ -211,17 +219,24 @@ export function servingFromResponse(
   if (typeof litellmId === "string" && litellmId) {
     const upstream = headers?.get?.("x-litellm-model-api-base");
     const host =
-      typeof upstream === "string" && upstream
-        ? safeUrlHost(upstream)
-        : undefined;
+      (typeof upstream === "string" && upstream ? safeUrlHost(upstream) : undefined) ??
+      LITELLM_UPSTREAM_HEADERS.find(({ header }) => headers?.get?.(header))?.host;
+    const group = headers?.get?.("x-litellm-model-group");
+    const deployment = host ? `litellm:${litellmId}@${host}` : `litellm:${litellmId}`;
     return {
       provider: "litellm",
       ...(host ? { host } : {}),
-      route: host ? `litellm:${litellmId}@${host}` : `litellm:${litellmId}`,
+      route: typeof group === "string" && group ? group : deployment,
     };
   }
   return {};
 }
+
+/** Bedrock's request id carries no region, so its host is a label. */
+const LITELLM_UPSTREAM_HEADERS: ReadonlyArray<{ header: string; host: string }> = [
+  { header: "llm_provider-anthropic-organization-id", host: "api.anthropic.com" },
+  { header: "llm_provider-x-amzn-requestid", host: "bedrock" },
+];
 
 function safeUrlHost(url: string): string | undefined {
   try {

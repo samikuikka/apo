@@ -8,6 +8,7 @@
 
 import { createHash } from "node:crypto";
 
+import { servingFromResponse } from "../integrations/span-helpers.ts";
 import type { JudgeMetadata, SecondJudgeEvidence } from "../run/types.ts";
 import { describeTrip, RepetitionGuard, type ReasoningLoopTrip } from "./reasoning-loop.ts";
 import { callSecondJudge, resolveSecondJudgeAPIKey, resolveSecondJudgeBaseURL, resolveSecondJudgeModel } from "./second-judge.ts";
@@ -22,6 +23,11 @@ export type JudgeCallResult = {
    * `outcome: "error"`, not as the judge's FAIL.
    */
   unavailable?: true;
+  /**
+   * Who served the call, as the gateway's response reported it (LiteLLM's
+   * response headers). Absent when the response names nothing.
+   */
+  serving?: { provider?: string; host?: string; route?: string };
 };
 
 /**
@@ -375,6 +381,7 @@ type JudgeCompletion = {
    * that actually judged.
    */
   servedModel: string | undefined;
+  serving?: { provider?: string; host?: string; route?: string };
 };
 
 type StreamChunk = {
@@ -1014,12 +1021,13 @@ export async function callJudge(args: {
           }
         : undefined;
       try {
+        const completion =
+          wire === "anthropic"
+            ? await readAnthropicCompletion(response)
+            : await readCompletion(response, onData, guards);
         return {
           kind: "completion",
-          completion:
-            wire === "anthropic"
-              ? await readAnthropicCompletion(response)
-              : await readCompletion(response, onData, guards),
+          completion: { ...completion, serving: servingFromResponse({}, response.headers) },
         };
       } catch (error) {
         if (error instanceof JudgeReasoningLoopError) {
@@ -1139,6 +1147,8 @@ export async function callJudge(args: {
     if (result.kind === "unavailable") throw result.error;
 
     const judge = await judgeMetadata(result.completion);
+    const { serving } = result.completion;
+    const served = serving?.provider ? { serving } : {};
 
     if (isTruncated(result.completion)) {
       return {
@@ -1148,6 +1158,7 @@ export async function callJudge(args: {
           "provider failure. The verdict is unknown, so this check is recorded " +
           "as a judge error, not a verdict.",
         judge,
+        ...served,
         unavailable: true,
       };
     }
@@ -1163,10 +1174,11 @@ export async function callJudge(args: {
           "unknown, so this check is recorded as a judge error, not a verdict. " +
           "The raw reply is on the judge metadata.",
         judge,
+        ...served,
         unavailable: true,
       };
     }
-    return { ...verdict, judge };
+    return { ...verdict, judge, ...served };
   });
 }
 

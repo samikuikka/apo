@@ -375,6 +375,14 @@ null plus a diagnostic rather than a failed ingestion. The instrumentation
 provider (`gen_ai.provider.name`) stays evidence about the trace convention,
 not proof of the serving host.
 
+**Gateway reports**: a client's baseURL names only the address it calls, so
+the SDK takes the identity from the response when a gateway names itself
+(`servingFromResponse`): OpenRouter's routing metadata, or LiteLLM's response
+headers (the model group as the route, the upstream's api-base or its
+passed-on provider headers as the host). The client integrations and
+`t.judge` both record it when the span ends, so a judge call through a
+gateway groups with the run's other calls on the same route.
+
 **Request accounting**: one physical provider request is `request`
 (`apo.llm.request_kind`), a multi-request Vercel wrapper is `aggregate`, and
 unknown wrapper-only evidence is never counted as several calls. Usage and
