@@ -24,8 +24,9 @@ export type JudgeCallResult = {
    */
   unavailable?: true;
   /**
-   * Who served the call, as the gateway's response reported it (LiteLLM's
-   * response headers). Absent when the response names nothing.
+   * Who served the call, as the gateway's response reported it (OpenRouter's
+   * routing metadata, or LiteLLM's response headers). Absent when the
+   * response names nothing.
    */
   serving?: { provider?: string; host?: string; route?: string };
 };
@@ -381,6 +382,14 @@ type JudgeCompletion = {
    * that actually judged.
    */
   servedModel: string | undefined;
+  /**
+   * OpenRouter's routing report, received only because the request asks for
+   * it (X-OpenRouter-Metadata). The shape mirrors what servingFromResponse
+   * navigates; unknown fields ride along untyped.
+   */
+  openrouterMetadata?: {
+    endpoints?: { available?: Array<{ provider?: unknown; selected?: unknown }> };
+  };
   serving?: { provider?: string; host?: string; route?: string };
 };
 
@@ -396,6 +405,8 @@ type StreamChunk = {
   }>;
   usage?: JudgeUsage | null;
   model?: string | null;
+  /** The routing report arrives on the stream's final data chunk. */
+  openrouter_metadata?: JudgeCompletion["openrouterMetadata"];
   error?: { message?: string } | string;
 };
 
@@ -421,12 +432,14 @@ async function readCompletion(
       choices?: Array<{ message?: { content?: string }; finish_reason?: string | null }>;
       usage?: JudgeUsage;
       model?: string;
+      openrouter_metadata?: JudgeCompletion["openrouterMetadata"];
     };
     return {
       text: data.choices?.[0]?.message?.content ?? "",
       usage: data.usage,
       finishReason: data.choices?.[0]?.finish_reason ?? undefined,
       servedModel: typeof data.model === "string" && data.model ? data.model : undefined,
+      openrouterMetadata: data.openrouter_metadata,
     };
   }
 
@@ -434,6 +447,7 @@ async function readCompletion(
   let usage: JudgeUsage | undefined;
   let finishReason: string | undefined;
   let servedModel: string | undefined;
+  let openrouterMetadata: JudgeCompletion["openrouterMetadata"];
 
   // SSE event assembly: `data:` lines accumulate until a blank line
   // dispatches the event; comment lines (": ping", ": OPENROUTER
@@ -477,6 +491,7 @@ async function readCompletion(
     if (chunk.usage) usage = chunk.usage;
     // Streamed chunks each repeat the serving model; keep the last one seen.
     if (typeof chunk.model === "string" && chunk.model) servedModel = chunk.model;
+    if (chunk.openrouter_metadata) openrouterMetadata = chunk.openrouter_metadata;
   };
   const handleLine = (line: string): void => {
     if (line === "") return dispatch();
@@ -490,7 +505,7 @@ async function readCompletion(
   };
 
   const reader = response.body?.getReader();
-  if (!reader) return { text, usage, finishReason, servedModel };
+  if (!reader) return { text, usage, finishReason, servedModel, openrouterMetadata };
   const decoder = new TextDecoder();
   let buffer = "";
   for (;;) {
@@ -502,13 +517,13 @@ async function readCompletion(
     buffer = lines.pop() ?? "";
     for (const line of lines) {
       handleLine(line);
-      if (finished) return { text, usage, finishReason, servedModel };
+      if (finished) return { text, usage, finishReason, servedModel, openrouterMetadata };
     }
   }
   buffer += decoder.decode();
   for (const line of buffer.split(/\r\n|\r|\n/)) if (line) handleLine(line);
   dispatch();
-  return { text, usage, finishReason, servedModel };
+  return { text, usage, finishReason, servedModel, openrouterMetadata };
 }
 
 /**
@@ -985,6 +1000,11 @@ export async function callJudge(args: {
                 headers: {
                   "Content-Type": "application/json",
                   ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+                  // OpenRouter's routing report is opt-in per request, and it
+                  // is the only way a judge on it can say who served the call.
+                  ...(baseURL.includes("openrouter.ai")
+                    ? { "X-OpenRouter-Metadata": "enabled" }
+                    : {}),
                 },
                 body: requestBody(stream, schema),
               });
@@ -1027,7 +1047,15 @@ export async function callJudge(args: {
             : await readCompletion(response, onData, guards);
         return {
           kind: "completion",
-          completion: { ...completion, serving: servingFromResponse({}, response.headers) },
+          completion: {
+            ...completion,
+            serving: servingFromResponse(
+              completion.openrouterMetadata
+                ? { openrouter_metadata: completion.openrouterMetadata }
+                : {},
+              response.headers,
+            ),
+          },
         };
       } catch (error) {
         if (error instanceof JudgeReasoningLoopError) {

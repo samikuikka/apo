@@ -225,6 +225,46 @@ describe("judge-span spend attribution (issue #288)", () => {
     });
   });
 
+  it("t.judge: an OpenRouter judge asks for its routing metadata and records the upstream it names", async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        choices: [{ message: { content: JSON.stringify({ pass: true, reasoning: "fine" }) } }],
+        usage: { prompt_tokens: 12, completion_tokens: 4 },
+        openrouter_metadata: {
+          endpoints: { available: [{ provider: "anthropic", selected: true }] },
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const { tracer, steps } = recordingTracer();
+    defineCheck("quality", async (t) => {
+      await t.judge("complete answer", "PASS when complete");
+    });
+
+    await runTraceChecks({
+      snapshot: emptySnapshot,
+      deliverables: {},
+      judgeConfig: { ...judgeConfig, baseURL: "https://openrouter.ai/api/v1" },
+      judgeTracer: tracer,
+    });
+
+    // The metadata is opt-in per request; the judge call must ask for it.
+    const [, init] = fetchMock.mock.calls[0]!;
+    expect((init as RequestInit).headers).toMatchObject({
+      "X-OpenRouter-Metadata": "enabled",
+    });
+    const judgeStep = steps.find((s) => s.name === "judge:quality");
+    expect(judgeStep?.start).toEqual({ provider: "openrouter", api_provider: "openrouter" });
+    expect(judgeStep?.usage).toEqual({
+      prompt_tokens: 12,
+      completion_tokens: 4,
+      provider: "openrouter",
+      api_provider: "openrouter",
+      serving_host: "anthropic",
+      route: "openrouter:anthropic",
+    });
+  });
+
   it("t.judge: a response that reports no gateway leaves the baseURL host standing", async () => {
     stubJudgeResponse(JSON.stringify({ pass: true, reasoning: "fine" }));
     const { tracer, steps } = recordingTracer();
