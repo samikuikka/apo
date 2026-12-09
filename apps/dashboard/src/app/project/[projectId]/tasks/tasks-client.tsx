@@ -157,22 +157,27 @@ export function AgentTasksClient({
   // Search, status, the active tab and Main's cohort are remembered per
   // project, so opening Tasks from the nav shows what was last set. A param
   // in the URL wins over its remembered value, so a shared link shows what
-  // it names. Storage is browser-only: restore on mount, before paint.
+  // it names. A project with nothing remembered starts empty, also on a
+  // switch from another project, whose filters must not leak into this
+  // project's storage. Storage is browser-only: restore on mount, before
+  // paint.
   const [rememberedFor, setRememberedFor] = useState<string | null>(null);
   useLayoutEffect(() => {
     const remembered = loadRememberedTaskFilters(projectId);
     const url = new URLSearchParams(window.location.search);
-    if (remembered) {
-      if (!url.has("q") && remembered.q) setQuery(remembered.q);
-      if (!url.has("status") && remembered.status) {
-        setStatusParamState(remembered.status);
-        setSearchParamShallow("status", remembered.status);
-      }
-      if (!url.has("view") && remembered.view) setActiveViewId(remembered.view);
-      setMainCohort(remembered.main);
+    if (!url.has("q")) setQuery(remembered?.q ?? "");
+    if (!url.has("status")) {
+      setStatusParamState(remembered?.status ?? "");
+      if (remembered?.status) setSearchParamShallow("status", remembered.status);
     }
+    if (!url.has("view") && initialViewId == null) {
+      setActiveViewId(remembered?.view ?? MAIN_VIEW_ID);
+    }
+    setMainCohort(
+      remembered?.main ?? { model: null, effort: null, since: null, provider: null },
+    );
     setRememberedFor(projectId);
-  }, [projectId, setQuery, setActiveViewId, setMainCohort]);
+  }, [projectId, initialViewId, setQuery, setActiveViewId, setMainCohort]);
   const mainView = views.find((v) => v.id === MAIN_VIEW_ID);
   const mainModel = mainView?.model ?? null;
   const mainEffort = mainView?.effort ?? null;

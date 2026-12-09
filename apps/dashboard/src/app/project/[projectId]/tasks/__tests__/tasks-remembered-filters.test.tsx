@@ -74,8 +74,9 @@ vi.mock("next/navigation", () => ({
   useParams: () => ({ projectId: "acme-evals" }),
 }));
 
+const project = vi.hoisted(() => ({ id: "acme-evals" }));
 vi.mock("@/lib/project-router", () => ({
-  useProjectId: () => "acme-evals",
+  useProjectId: () => project.id,
   useIsDemo: () => false,
   DEFAULT_PROJECT: "example-service",
   DEMO_PROJECT: "demo",
@@ -113,10 +114,12 @@ const savedView = {
   provider: null,
 };
 
+function tasksElement() {
+  return <AgentTasksClient tasks={[task()]} error={null} taskSource={taskSource} isDemo={false} />;
+}
+
 function renderTasks() {
-  return render(
-    <AgentTasksClient tasks={[task()]} error={null} taskSource={taskSource} isDemo={false} />,
-  );
+  return render(tasksElement());
 }
 
 function stored(): Record<string, unknown> | null {
@@ -141,6 +144,7 @@ const urlParam = (name: string) => new URLSearchParams(window.location.search).g
 describe("Tasks page — remembered filters", () => {
   beforeEach(async () => {
     localStorage.clear();
+    project.id = "acme-evals";
     window.history.replaceState(null, "", "/");
     const { fetchSavedViews } = await import("@/lib/agent-task-view-api");
     vi.mocked(fetchSavedViews).mockResolvedValue([]);
@@ -159,6 +163,34 @@ describe("Tasks page — remembered filters", () => {
 
     await user.click(screen.getByRole("button", { name: "Clear all" }));
     await waitFor(() => expect(stored()).toBeNull());
+  });
+
+  it("keeps another project's filters out when switching to one with nothing remembered", async () => {
+    const user = userEvent.setup();
+    const view = renderTasks();
+    await user.click(screen.getByRole("button", { name: "Status filter" }));
+    await user.click(screen.getByRole("menuitemcheckbox", { name: /Failed/ }));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(stored()).toMatchObject({ status: "failed" }));
+
+    project.id = "beta-evals";
+    // A project switch navigates to a clean URL; the old project's
+    // shallow-written params are not this project's intent.
+    window.history.replaceState(null, "", "/project/beta-evals/tasks");
+    view.rerender(tasksElement());
+
+    expect(
+      screen.queryByRole("button", { name: "Remove Failed filter" }),
+    ).not.toBeInTheDocument();
+    expect(localStorage.getItem("apo:task-filters:beta-evals")).toBeNull();
+    expect(stored()).toMatchObject({ status: "failed" });
+
+    project.id = "acme-evals";
+    window.history.replaceState(null, "", "/project/acme-evals/tasks");
+    view.rerender(tasksElement());
+    expect(
+      await screen.findByRole("button", { name: "Remove Failed filter" }),
+    ).toBeInTheDocument();
   });
 
   it("restores the remembered status and search on a visit without them in the URL", async () => {
