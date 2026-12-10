@@ -24,6 +24,8 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { traceHref } from "@/lib/trace-list-context";
+import { useTraceListQuery } from "@/hooks/use-trace-list-query";
 import { formatInterval, formatCostMicro, tokenFormat, formatRelativeTime } from "@/lib/format";
 import { sortedMetric, heatFraction, heatColor } from "@/lib/heatmap";
 import type {
@@ -166,6 +168,7 @@ function UsageCell({ metrics, primaryModel, sortedCosts }: { metrics: TraceMetri
 }
 
 export function TraceNameCell({ trace, projectId }: { trace: TraceSummary; projectId: string }) {
+  const listQuery = useTraceListQuery();
   const name = trace.scopeKey || trace.task_id || "Untitled";
   const scopeLabel = trace.scopeKey
     ? trace.scopeKey === "agent-task.e2e" ? "E2E" : trace.scopeKey
@@ -178,7 +181,7 @@ export function TraceNameCell({ trace, projectId }: { trace: TraceSummary; proje
         </span>
       )}
       <Link
-        href={`/project/${projectId}/traces/${trace.id}`}
+        href={traceHref(projectId, trace.id, listQuery)}
         prefetch={false}
         onClick={(e) => e.stopPropagation()}
         className="truncate text-xs font-medium text-foreground hover:text-primary hover:underline"
@@ -190,6 +193,7 @@ export function TraceNameCell({ trace, projectId }: { trace: TraceSummary; proje
 }
 
 export function TraceIdCell({ trace, projectId }: { trace: TraceSummary; projectId: string }) {
+  const listQuery = useTraceListQuery();
   return (
     <div className="flex min-w-0 items-center gap-1.5">
       <CopyIdPopover ids={[{ label: "Trace ID", value: trace.id }]}>
@@ -200,7 +204,7 @@ export function TraceIdCell({ trace, projectId }: { trace: TraceSummary; project
         </span>
       </CopyIdPopover>
       <Link
-        href={`/project/${projectId}/traces/${trace.id}`}
+        href={traceHref(projectId, trace.id, listQuery)}
         prefetch={false}
         className="text-muted-foreground/50 hover:text-foreground"
         onClick={(e) => e.stopPropagation()}

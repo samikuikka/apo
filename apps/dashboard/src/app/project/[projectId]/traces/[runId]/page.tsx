@@ -5,6 +5,12 @@ import type { Metadata } from "next";
 import { getTraceDetail, getAdjacentTraces, type TraceDetail } from "@/lib/traces-api";
 import { taskName, traceTitle } from "@/lib/page-title";
 import {
+  resolveTraceList,
+  traceHref,
+  traceListHref,
+  traceListLabel,
+} from "@/lib/trace-list-context";
+import {
   UrlSelectionProvider,
   TraceWorkspacePage,
 } from "@/components/trace-detail";
@@ -42,12 +48,11 @@ export default async function TraceDetailPage({
 }: {
   params: Promise<{ projectId: string; runId: string }>;
   searchParams: Promise<{
-    sort_by?: string;
-    sort_order?: string;
+    list?: string | string[];
     chrome?: string | string[];
   }>;
 }) {
-  const [{ projectId, runId }, { sort_by, sort_order, chrome: chromeParam }] =
+  const [{ projectId, runId }, { list, chrome: chromeParam }] =
     await Promise.all([params, searchParams]);
   // PROTOTYPE (?chrome=): small-screen density study; A starts the trace nav
   // on its collapsed rail so the call detail takes the width. Remove with the
@@ -57,11 +62,16 @@ export default async function TraceDetailPage({
   const chromeParamPresent = chromeParam != null;
   let error: string | null = null;
 
-  // Adjacent-trace lookup is independent of the detail fetch and never
-  // rejects (it returns null ids on failure), so start it in parallel with
-  // the detail fetch. It is only awaited below the early-return guards so
-  // the error path doesn't wait on it.
-  const adjacentPromise = getAdjacentTraces(runId, sort_by, sort_order, projectId);
+  const listParam = Array.isArray(list) ? list[0] : list;
+  // A link out of the trace list names the list, so its neighbours can be
+  // looked up alongside the detail fetch. Without one the list follows from
+  // the trace itself. The lookup never rejects (it returns null ids on
+  // failure) and is only awaited below the early-return guards, so the error
+  // path doesn't wait on it.
+  const namedAdjacentPromise =
+    listParam == null
+      ? null
+      : getAdjacentTraces(runId, projectId, resolveTraceList(listParam, null));
   const trace = await getTraceDetailCached(runId, projectId).catch(
     (e: unknown): TraceDetail | null => {
       error = e instanceof Error ? e.message : "Failed to fetch trace details";
@@ -81,7 +91,11 @@ export default async function TraceDetailPage({
     );
   }
 
-  const adjacent = await adjacentPromise;
+  const listQuery = resolveTraceList(listParam, trace.run.task_id);
+  const adjacent = await (namedAdjacentPromise ??
+    getAdjacentTraces(runId, projectId, listQuery));
+  const neighbourHref = (id: string | null) =>
+    id ? traceHref(projectId, id, listQuery) : null;
 
   return (
     // Fill the shell's <main> exactly instead of recomputing viewport math:
@@ -104,10 +118,10 @@ export default async function TraceDetailPage({
         <UrlSelectionProvider runId={runId} projectId={projectId}>
           <TraceWorkspacePage
             run={trace}
-            backHref={`/project/${projectId}/traces`}
-            backLabel="Traces"
-            adjacentPrevId={adjacent.prev_id}
-            adjacentNextId={adjacent.next_id}
+            backHref={traceListHref(projectId, listQuery)}
+            backLabel={traceListLabel(listQuery)}
+            prevHref={neighbourHref(adjacent.prev_id)}
+            nextHref={neighbourHref(adjacent.next_id)}
             prototypeNavCollapsed={chrome === "A"}
           />
         </UrlSelectionProvider>

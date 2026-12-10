@@ -16,6 +16,8 @@ import { wholeCallTokens } from "@/lib/cumulative-metrics";
 import { toggleBookmark } from "@/lib/traces-api";
 import { useProjectId } from "@/lib/project-router";
 import { taskDetailHref } from "@/lib/task-routes";
+import { traceHref } from "@/lib/trace-list-context";
+import { useTraceListQuery } from "@/hooks/use-trace-list-query";
 import { Star, X, ExternalLink } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -64,6 +66,7 @@ function TraceDetailRootView({
   onClose?: () => void;
 }) {
   const projectId = useProjectId();
+  const listQuery = useTraceListQuery();
   const { refreshRun } = useTraceData();
   const [showScorePanel, setShowScorePanel] = useState(false);
   const [bookmarked, setBookmarked] = useState<boolean>(run.run.bookmarked ?? false);
@@ -113,7 +116,7 @@ function TraceDetailRootView({
           <div className="ml-auto flex items-center gap-1">
             {mode === "panel" && (
               <Link
-                href={`/project/${projectId}/traces/${run.run.id}`}
+                href={traceHref(projectId, run.run.id, listQuery)}
                 className="inline-flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:bg-muted/30 hover:text-foreground"
                 aria-label="Open trace in full page"
                 title="Open in full page"

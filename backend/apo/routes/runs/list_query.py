@@ -125,25 +125,9 @@ def list_run_summaries(
     # evaluated before OFFSET/LIMIT is applied, so the total covers the
     # whole filtered set; an empty page is zero rows and a zero total.
     scope = RunScope(project=filters.project, allowed_projects=filters.allowed_projects)
-    statement = scope_runs(select(RunDB, func.count().over()), scope)
-    statement = _apply_attribute_filters(statement, filters, scope)
-    statement = _apply_metric_filter(statement, session, filters, scope)
+    statement = _filtered(session, select(RunDB, func.count().over()), filters, scope)
     if statement is None:
         return _empty_page(pagination)
-    status = status_predicate(scope, filters.status_values)
-    if status is not None:
-        statement = statement.where(status)
-    if filters.bookmarked is not None:
-        statement = statement.where(RunDB.bookmarked == filters.bookmarked)
-    # Span-derived predicates MUST land before the page query executes,
-    # or pages filter but counts do not.
-    statement = apply_trace_search(
-        statement,
-        service=filters.service,
-        operation=filters.operation,
-        span_text=filters.span_text,
-        predicates=filters.span_predicates,
-    )
 
     statement = _apply_sort(
         statement, pagination.sort_by, pagination.sort_order
@@ -166,6 +150,73 @@ def list_run_summaries(
         page_size=pagination.page_size,
         total_pages=total_pages,
     )
+
+
+def _filtered(
+    session: Session, statement: Any, filters: RunListFilters, scope: RunScope
+) -> Any | None:
+    """Narrow ``statement`` to the runs the filters admit, or ``None`` when
+    the metric filter already rules every run out."""
+    statement = scope_runs(statement, scope)
+    statement = _apply_attribute_filters(statement, filters, scope)
+    statement = _apply_metric_filter(statement, session, filters, scope)
+    if statement is None:
+        return None
+    status = status_predicate(scope, filters.status_values)
+    if status is not None:
+        statement = statement.where(status)
+    if filters.bookmarked is not None:
+        statement = statement.where(RunDB.bookmarked == filters.bookmarked)
+    # Span-derived predicates MUST land before the page query executes,
+    # or pages filter but counts do not.
+    return apply_trace_search(
+        statement,
+        service=filters.service,
+        operation=filters.operation,
+        span_text=filters.span_text,
+        predicates=filters.span_predicates,
+    )
+
+
+def adjacent_run_ids(
+    session: Session,
+    filters: RunListFilters,
+    sort_by: str | None,
+    sort_order: str | None,
+    run: RunDB,
+) -> tuple[str | None, str | None]:
+    """The ids of the rows directly above and below ``run`` in the list these
+    filters and this sort produce. ``run`` itself need not match the filters:
+    its neighbours are then the rows it would sit between."""
+    scope = RunScope(project=filters.project, allowed_projects=filters.allowed_projects)
+    statement = _filtered(session, select(RUN_ID_COL), filters, scope)
+    if statement is None:
+        return None, None
+
+    sort_field = sort_by if sort_by in VALID_SORT_FIELDS else "created_at"
+    sort_col = _get_sort_column(sort_field)
+    value = getattr(run, sort_field)
+    # The list's order key is (sort value, id) with NULL as the largest
+    # value, so "after" and "before" compare on that pair.
+    if value is None:
+        after = sort_col.is_(None) & (RUN_ID_COL > run.id)
+        before = sort_col.is_not(None) | (RUN_ID_COL < run.id)
+    else:
+        after = (
+            (sort_col > value)
+            | sort_col.is_(None)
+            | ((sort_col == value) & (RUN_ID_COL > run.id))
+        )
+        before = (sort_col < value) | ((sort_col == value) & (RUN_ID_COL < run.id))
+
+    larger = session.execute(
+        statement.where(after).order_by(*_order_key(sort_col, "asc")).limit(1)
+    ).scalar_one_or_none()
+    smaller = session.execute(
+        statement.where(before).order_by(*_order_key(sort_col, "desc")).limit(1)
+    ).scalar_one_or_none()
+    # Descending lists put larger keys above; ascending lists put them below.
+    return (smaller, larger) if sort_order == "asc" else (larger, smaller)
 
 
 def _empty_page(pagination: RunListPagination) -> PaginatedRunSummary:
@@ -288,9 +339,19 @@ def _apply_metric_filter(
 
 def _apply_sort(statement: Any, sort_by: str | None, sort_order: str | None) -> Any:
     sort_field = sort_by if sort_by in VALID_SORT_FIELDS else "created_at"
-    sort_col = _get_sort_column(sort_field)
-    order = asc if sort_order == "asc" else desc
-    return statement.order_by(order(sort_col))
+    return statement.order_by(
+        *_order_key(_get_sort_column(sort_field), "asc" if sort_order == "asc" else "desc")
+    )
+
+
+def _order_key(sort_col: ColumnElement[Any], direction: str) -> tuple[Any, Any]:
+    # The id breaks ties, so equal sort values keep one order across pages
+    # and the trace page's previous/next walk the rows the list shows. NULL
+    # sorts as the largest value on every database (Postgres' default, which
+    # keeps the (project, <sort column>) indexes usable).
+    if direction == "asc":
+        return asc(sort_col).nulls_last(), asc(RUN_ID_COL)
+    return desc(sort_col).nulls_first(), desc(RUN_ID_COL)
 
 
 def _get_sort_column(field: str | None) -> ColumnElement[object]:

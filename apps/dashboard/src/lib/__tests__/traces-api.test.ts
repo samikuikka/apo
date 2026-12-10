@@ -22,15 +22,16 @@ describe("getAdjacentTraces", () => {
     expect(mockFetch.mock.calls[0][0]).toContain("/v1/runs/run-2/adjacent");
   });
 
-  it("passes sort params when provided", async () => {
+  it("passes the list's filters and sort", async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       json: () => Promise.resolve({ prev_id: null, next_id: "r2" }),
     });
 
-    await getAdjacentTraces("r1", "duration_ms", "asc");
+    await getAdjacentTraces("r1", undefined, "status=error&sort_by=duration_ms&sort_order=asc");
 
     const calledUrl = mockFetch.mock.calls[0][0] as string;
+    expect(calledUrl).toContain("status=error");
     expect(calledUrl).toContain("sort_by=duration_ms");
     expect(calledUrl).toContain("sort_order=asc");
   });
@@ -54,7 +55,7 @@ describe("getAdjacentTraces", () => {
       json: () => Promise.resolve({ prev_id: null, next_id: null }),
     });
 
-    await getAdjacentTraces("r1", undefined, undefined, "proj-123");
+    await getAdjacentTraces("r1", "proj-123");
 
     const calledUrl = mockFetch.mock.calls[0][0] as string;
     expect(calledUrl).toContain("project=proj-123");

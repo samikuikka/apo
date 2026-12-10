@@ -8,6 +8,7 @@ import { apiClient, apiClientRaw } from "./api-client";
 import { isApiError } from "./api-error";
 import { getBrowserBackendBaseUrl } from "./config";
 import { backendFetch } from "./backend-fetch";
+import { traceListParams } from "./trace-list-context";
 
 export type { TraceMetric };
 
@@ -281,16 +282,16 @@ export interface AdjacentTraces {
   next_id: string | null;
 }
 
+/** The traces above and below this one in the trace list `listQuery` names. */
 export async function getAdjacentTraces(
   runId: string,
-  sortBy?: string,
-  sortOrder?: string,
   projectId?: string,
+  listQuery = "",
 ): Promise<AdjacentTraces> {
   try {
     return await apiClient<AdjacentTraces>(`/v1/runs/${runId}/adjacent`, {
       ...NO_CACHE,
-      query: { sort_by: sortBy, sort_order: sortOrder, project: projectId },
+      query: { ...traceListParams(listQuery), project: projectId },
     });
   } catch {
     return { prev_id: null, next_id: null };
