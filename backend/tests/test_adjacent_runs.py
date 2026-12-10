@@ -1,151 +1,122 @@
 # pyright: reportAny=false, reportMissingParameterType=false, reportUnknownArgumentType=false, reportUnknownMemberType=false, reportUnknownParameterType=false, reportUnknownVariableType=false, reportUnusedCallResult=false
 
-import pytest
-from datetime import datetime, timedelta, timezone
-from typing import cast
+"""A trace's previous/next are the rows above and below it in the run list
+that the same filters and sort produce."""
 
-from fastapi import Request
+from datetime import datetime, timedelta, timezone
+
+import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
-from types import SimpleNamespace
-
 from apo.models import RunDB
-from apo.routes.runs.navigation import get_adjacent_runs
 
-# Direct function calls bypass FastAPI's Request injection. A request whose
-# state has no user_id exercises the dev/open-mode (permissive) auth path,
-# matching how these tests ran before project-membership enforcement.
-_REQ = cast(Request, cast(object, SimpleNamespace(state=SimpleNamespace())))
+NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
 
-def _create_run(session: Session, run_id: str, created_at: datetime, duration_ms: int | None = None, call_count: int = 1) -> RunDB:
-    run = RunDB(id=run_id, project="p", created_at=created_at, duration_ms=duration_ms, call_count=call_count)
-    session.add(run)
-    return run
+def _create_run(
+    session: Session,
+    run_id: str,
+    minutes_ago: int = 0,
+    duration_ms: int | None = None,
+    call_count: int = 1,
+    task_id: str | None = None,
+    project: str = "p",
+) -> None:
+    session.add(
+        RunDB(
+            id=run_id,
+            project=project,
+            created_at=NOW - timedelta(minutes=minutes_ago),
+            duration_ms=duration_ms,
+            call_count=call_count,
+            task_id=task_id,
+        )
+    )
 
 
-def test_middle_run_desc_has_both_adjacent(session: Session):
-    now = datetime.now(timezone.utc)
-    _create_run(session, "r1", now - timedelta(minutes=2))
-    _create_run(session, "r2", now - timedelta(minutes=1))
-    _create_run(session, "r3", now)
+def _listed(client: TestClient, query: str) -> list[str]:
+    response = client.get(f"/v1/runs?project=p&page_size=100&{query}")
+    assert response.status_code == 200
+    return [row["id"] for row in response.json()["data"]]
+
+
+def _adjacent(client: TestClient, run_id: str, query: str = "") -> tuple[str | None, str | None]:
+    response = client.get(f"/v1/runs/{run_id}/adjacent?project=p&{query}")
+    assert response.status_code == 200
+    data = response.json()
+    return data["prev_id"], data["next_id"]
+
+
+def _assert_walk_matches_list(client: TestClient, query: str) -> list[str]:
+    listed = _listed(client, query)
+    for index, run_id in enumerate(listed):
+        above = listed[index - 1] if index > 0 else None
+        below = listed[index + 1] if index + 1 < len(listed) else None
+        assert _adjacent(client, run_id, query) == (above, below), (query, run_id)
+    return listed
+
+
+def test_default_order_is_newest_first(client: TestClient, session: Session):
+    _create_run(session, "old", minutes_ago=2)
+    _create_run(session, "mid", minutes_ago=1)
+    _create_run(session, "new")
     session.commit()
 
-    result = get_adjacent_runs("r2", _REQ, sort_by="created_at", sort_order="desc", project="p", session=session)
+    assert _adjacent(client, "mid") == ("new", "old")
+    assert _adjacent(client, "new") == (None, "mid")
+    assert _adjacent(client, "old") == ("mid", None)
 
-    assert result.prev_id == "r1"
-    assert result.next_id == "r3"
 
-
-def test_newest_run_desc_no_next(session: Session):
-    now = datetime.now(timezone.utc)
-    _create_run(session, "r1", now - timedelta(minutes=1))
-    _create_run(session, "r2", now)
+def test_single_run_has_no_neighbours(client: TestClient, session: Session):
+    _create_run(session, "only")
     session.commit()
 
-    result = get_adjacent_runs("r2", _REQ, sort_by="created_at", sort_order="desc", project="p", session=session)
-
-    assert result.prev_id == "r1"
-    assert result.next_id is None
+    assert _adjacent(client, "only") == (None, None)
 
 
-def test_oldest_run_desc_no_prev(session: Session):
-    now = datetime.now(timezone.utc)
-    _create_run(session, "r1", now - timedelta(minutes=1))
-    _create_run(session, "r2", now)
+@pytest.mark.parametrize("sort_by", ["created_at", "duration_ms", "call_count", "nonsense"])
+@pytest.mark.parametrize("sort_order", ["asc", "desc"])
+def test_walk_matches_the_list_for_every_sort(
+    client: TestClient, session: Session, sort_by: str, sort_order: str
+):
+    # Equal sort values and missing durations are the rows a plain
+    # "greater than the current value" lookup skips.
+    _create_run(session, "a", minutes_ago=5, duration_ms=100, call_count=3)
+    _create_run(session, "b", minutes_ago=4, duration_ms=100, call_count=3)
+    _create_run(session, "c", minutes_ago=4, duration_ms=None, call_count=1)
+    _create_run(session, "d", minutes_ago=3, duration_ms=None, call_count=3)
+    _create_run(session, "e", minutes_ago=1, duration_ms=900, call_count=7)
     session.commit()
 
-    result = get_adjacent_runs("r1", _REQ, sort_by="created_at", sort_order="desc", project="p", session=session)
+    listed = _assert_walk_matches_list(client, f"sort_by={sort_by}&sort_order={sort_order}")
 
-    assert result.prev_id is None
-    assert result.next_id == "r2"
+    assert sorted(listed) == ["a", "b", "c", "d", "e"]
 
 
-def test_single_run_both_none(session: Session):
-    now = datetime.now(timezone.utc)
-    _create_run(session, "r1", now)
+def test_walk_stays_inside_the_filters(client: TestClient, session: Session):
+    _create_run(session, "t1-old", minutes_ago=4, task_id="chat/one")
+    _create_run(session, "other", minutes_ago=3, task_id="chat/two")
+    _create_run(session, "t1-mid", minutes_ago=2, task_id="chat/one")
+    _create_run(session, "untasked", minutes_ago=1)
+    _create_run(session, "t1-new", task_id="chat/one")
     session.commit()
 
-    result = get_adjacent_runs("r1", _REQ, sort_by="created_at", sort_order="desc", project="p", session=session)
+    listed = _assert_walk_matches_list(client, "task_id=chat/one")
 
-    assert result.prev_id is None
-    assert result.next_id is None
+    assert listed == ["t1-new", "t1-mid", "t1-old"]
+    assert _adjacent(client, "t1-mid") == ("untasked", "other")
 
 
-def test_ascending_order_middle(session: Session):
-    now = datetime.now(timezone.utc)
-    _create_run(session, "r1", now - timedelta(minutes=2))
-    _create_run(session, "r2", now - timedelta(minutes=1))
-    _create_run(session, "r3", now)
+def test_trace_outside_the_filters_gets_the_rows_it_would_sit_between(
+    client: TestClient, session: Session
+):
+    _create_run(session, "t1-old", minutes_ago=2, task_id="chat/one")
+    _create_run(session, "other", minutes_ago=1, task_id="chat/two")
+    _create_run(session, "t1-new", task_id="chat/one")
     session.commit()
 
-    result = get_adjacent_runs("r2", _REQ, sort_by="created_at", sort_order="asc", project="p", session=session)
-
-    assert result.prev_id == "r3"
-    assert result.next_id == "r1"
-
-
-def test_oldest_run_asc_no_next(session: Session):
-    now = datetime.now(timezone.utc)
-    _create_run(session, "r1", now - timedelta(minutes=1))
-    _create_run(session, "r2", now)
-    session.commit()
-
-    result = get_adjacent_runs("r1", _REQ, sort_by="created_at", sort_order="asc", project="p", session=session)
-
-    assert result.prev_id == "r2"
-    assert result.next_id is None
-
-
-def test_newest_run_asc_no_prev(session: Session):
-    now = datetime.now(timezone.utc)
-    _create_run(session, "r1", now - timedelta(minutes=1))
-    _create_run(session, "r2", now)
-    session.commit()
-
-    result = get_adjacent_runs("r2", _REQ, sort_by="created_at", sort_order="asc", project="p", session=session)
-
-    assert result.prev_id is None
-    assert result.next_id == "r1"
-
-
-def test_sort_by_duration(session: Session):
-    now = datetime.now(timezone.utc)
-    _create_run(session, "r1", now, duration_ms=100)
-    _create_run(session, "r2", now, duration_ms=200)
-    _create_run(session, "r3", now, duration_ms=300)
-    session.commit()
-
-    result = get_adjacent_runs("r2", _REQ, sort_by="duration_ms", sort_order="desc", project="p", session=session)
-
-    assert result.prev_id == "r1"
-    assert result.next_id == "r3"
-
-
-def test_sort_by_call_count_asc(session: Session):
-    now = datetime.now(timezone.utc)
-    _create_run(session, "r1", now, call_count=1)
-    _create_run(session, "r2", now, call_count=5)
-    _create_run(session, "r3", now, call_count=10)
-    session.commit()
-
-    result = get_adjacent_runs("r2", _REQ, sort_by="call_count", sort_order="asc", project="p", session=session)
-
-    assert result.prev_id == "r3"
-    assert result.next_id == "r1"
-
-
-def test_invalid_sort_field_defaults_to_created_at(session: Session):
-    now = datetime.now(timezone.utc)
-    _create_run(session, "r1", now - timedelta(minutes=1))
-    _create_run(session, "r2", now)
-    session.commit()
-
-    result = get_adjacent_runs("r2", _REQ, sort_by="invalid_field", sort_order="desc", project="p", session=session)
-
-    assert result.prev_id == "r1"
-    assert result.next_id is None
+    assert _adjacent(client, "other", "task_id=chat/one") == ("t1-new", "t1-old")
 
 
 def test_nonexistent_run_returns_404(client: TestClient):
@@ -154,35 +125,10 @@ def test_nonexistent_run_returns_404(client: TestClient):
     assert response.status_code == 404
 
 
-def test_api_endpoint_returns_adjacent(client: TestClient, session: Session):
-    now = datetime.now(timezone.utc)
-    _create_run(session, "r1", now - timedelta(minutes=1))
-    _create_run(session, "r2", now)
+def test_invalid_span_filter_is_rejected_like_the_list(client: TestClient, session: Session):
+    _create_run(session, "r1")
     session.commit()
 
-    response = client.get("/v1/runs/r2/adjacent?project=p")
+    response = client.get("/v1/runs/r1/adjacent?project=p&span_filter=not-json")
 
-    assert response.status_code == 200
-    data = response.json()
-    assert data["prev_id"] == "r1"
-    assert data["next_id"] is None
-
-
-def test_api_endpoint_with_sort_params(client: TestClient, session: Session):
-    now = datetime.now(timezone.utc)
-    _create_run(session, "r1", now, duration_ms=100)
-    _create_run(session, "r2", now, duration_ms=200)
-    _create_run(session, "r3", now, duration_ms=300)
-    session.commit()
-
-    response = client.get("/v1/runs/r2/adjacent?project=p&sort_by=duration_ms&sort_order=asc")
-
-    assert response.status_code == 200
-    data = response.json()
-    assert data["prev_id"] == "r3"
-    assert data["next_id"] == "r1"
-
-
-if __name__ == "__main__":
-    import sys
-    sys.exit(pytest.main(["-v", __file__]))
+    assert response.status_code == 400

@@ -52,6 +52,7 @@ from ...models.columns import (
     RUN_METRIC_PROJECT_COL,
     RUN_PROJECT_COL,
 )
+from .list_params import run_list_filters
 from .list_query import (
     PaginatedRunSummary,
     RunListFilters,
@@ -205,88 +206,22 @@ def _caller_project_scope(request: Request, session: Session) -> list[str] | Non
 
 @router.get("", response_model=PaginatedRunSummary)
 def list_runs(
-    http_request: Request,
-    project: str | None = None,
-    flow_name: str | None = Query(None, description="Comma-separated flow_name list"),
-    task_id: str | None = Query(None, description="Comma-separated task id list"),
+    filters: RunListFilters = Depends(run_list_filters),
     page: int = Query(0, ge=0, description="Page number (0-indexed)"),
     page_size: int = Query(
         40, ge=1, le=100, description="Number of items per page (max 100)"
     ),
-    environment: str | None = Query(None, description="Comma-separated environment list"),
-    label: list[str] | None = Query(
-        None,
-        description="Run label filter `<key>:<id>`, repeatable: OR within a key, AND across keys; matches the trace's parent run's batch labels",
-    ),
-    session_id: str | None = Query(None, description="Comma-separated session ID list"),
-    user_id: str | None = Query(None, description="Comma-separated user ID list"),
-    tags: str | None = Query(None, description="Comma-separated tag list"),
-    models: str | None = Query(None, description="Comma-separated model list"),
-    providers: str | None = Query(None, description="Comma-separated serving provider/route list (matches gen_ai.provider.name or apo.llm.route)"),
-    metric_name: str | None = Query(None, description="Filter by metric name"),
-    min_score: float | None = Query(None, description="Minimum metric score"),
-    max_score: float | None = Query(None, description="Maximum metric score"),
-    search: str | None = Query(None, description="Search by run_id or external_id"),
-    service: str | None = Query(None, description="Filter traces by service (any span's resource service.name)"),
-    operation: str | None = Query(None, description="Filter traces by span name (exact)"),
-    span_text: str | None = Query(None, description="Free text over span names and span attributes (case-insensitive, ASCII)"),
-    span_filter: str | None = Query(None, description="JSON array of span predicates: [{\"field\": \"attribute:<key>\", \"op\": \"eq|neq|in|not_in|contains|not_contains|starts_with|ends_with|gt|gte|lt|lte|exists|not_exists\", \"value\": ...}]"),
-    min_duration_ms: float | None = None,
-    max_duration_ms: float | None = None,
-    created_after: str | None = Query(None, description="ISO 8601 datetime"),
-    created_before: str | None = Query(None, description="ISO 8601 datetime"),
     sort_by: str | None = Query(None, description="Sort field: created_at, duration_ms, call_count"),
     sort_order: str | None = Query("desc", description="Sort direction: asc or desc"),
-    status: str | None = Query(None, description="Comma-separated status list: success, warning, error"),
-    bookmarked: bool | None = Query(None, description="Filter bookmarked traces"),
     session: Session = Depends(get_session),
     _: None = Depends(require_api_key_scope("full")),
 ):
     """List run summaries with rich filters (flow, task, tags, models, span
     search) and pagination. Scoped to the caller's readable Projects;
     invalid ``span_filter`` JSON gets 400."""
-    # Auth: pin to one project (membership-checked) or restrict to the caller's
-    # readable projects. Dev/open mode (no user_id) stays unscoped.
-    if project:
-        _enforce_project_read(http_request, session, project)
-        allowed_projects: list[str] | None = None
-    else:
-        allowed_projects = _caller_project_scope(http_request, session)
-
-    try:
-        span_predicates = parse_span_filter(span_filter)
-    except SpanFilterError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
     return list_run_summaries(
         session,
-        RunListFilters(
-            project=project,
-            allowed_projects=allowed_projects,
-            flow_names=split_csv_param(flow_name),
-            task_ids=split_csv_param(task_id),
-            environments=split_csv_param(environment),
-            labels=_trace_label_filters_or_422(label),
-            session_ids=split_csv_param(session_id),
-            user_ids=split_csv_param(user_id),
-            models=split_csv_param(models),
-            providers=split_csv_param(providers),
-            tags=tags,
-            search=search,
-            service=service,
-            operation=operation,
-            span_text=span_text,
-            span_predicates=span_predicates,
-            metric_name=metric_name,
-            min_score=min_score,
-            max_score=max_score,
-            min_duration_ms=min_duration_ms,
-            max_duration_ms=max_duration_ms,
-            created_after=created_after,
-            created_before=created_before,
-            status_values=split_csv_param(status),
-            bookmarked=bookmarked,
-        ),
+        filters,
         RunListPagination(
             page=page, page_size=page_size, sort_by=sort_by, sort_order=sort_order
         ),
@@ -859,16 +794,3 @@ def reproject_run(
 
     count = reproject_trace(run_id, project_id=project)
     return {"trace_id": run_id, "project": project, "reprojected_spans": count}
-
-
-def _trace_label_filters_or_422(values: list[str] | None) -> dict[str, list[str]]:
-    """Parse repeated `label=<key>:<id>` into `{key: [ids]}`; malformed values
-    422 rather than silently matching nothing (same rule as the run lists)."""
-    from fastapi import HTTPException
-
-    from ...services.run_labels import parse_label_filters
-
-    try:
-        return parse_label_filters(values or [])
-    except ValueError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error

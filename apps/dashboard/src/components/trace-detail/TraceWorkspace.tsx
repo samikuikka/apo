@@ -58,8 +58,8 @@ interface TraceWorkspaceProps {
   backLabel?: string;
   className?: string;
   refreshRun?: () => void;
-  prevId?: string | null;
-  nextId?: string | null;
+  prevHref?: string | null;
+  nextHref?: string | null;
   /** PROTOTYPE (?chrome=A density study): start the nav on its rail. */
   prototypeNavCollapsed?: boolean;
 }
@@ -166,6 +166,42 @@ function ViewPreferencesDropdown() {
   );
 }
 
+// A link, so the neighbour's loading state is prefetched and the arrow can
+// open it in a new tab.
+function TraceStep({
+  href,
+  label,
+  title,
+  children,
+}: {
+  href: string | null;
+  label: string;
+  title: string;
+  children: React.ReactNode;
+}) {
+  if (!href) {
+    return (
+      <Button
+        variant="ghost"
+        size="icon"
+        className="h-7 w-7 shrink-0"
+        disabled
+        aria-label={label}
+        type="button"
+      >
+        {children}
+      </Button>
+    );
+  }
+  return (
+    <Button asChild variant="ghost" size="icon" className="h-7 w-7 shrink-0">
+      <Link href={href} aria-label={label} title={title}>
+        {children}
+      </Link>
+    </Button>
+  );
+}
+
 function TraceNavToolbar({
   run,
   isLive,
@@ -173,8 +209,8 @@ function TraceNavToolbar({
   backLabel,
   searchQuery,
   onSearchQueryChange,
-  prevId,
-  nextId,
+  prevHref,
+  nextHref,
 }: {
   run: TraceDetail;
   isLive: boolean;
@@ -182,43 +218,29 @@ function TraceNavToolbar({
   backLabel?: string;
   searchQuery: string;
   onSearchQueryChange: (value: string) => void;
-  prevId: string | null;
-  nextId: string | null;
+  prevHref: string | null;
+  nextHref: string | null;
 }) {
   const router = useRouter();
   const projectId = useProjectId();
 
-  const navigateTo = useCallback(
-    (id: string) => {
-      router.push(`/project/${projectId}/traces/${id}`);
-    },
-    [router, projectId],
-  );
-
-  // Hold the latest navigateTo in a ref so the keydown subscription stays
-  // stable and doesn't tear down/re-subscribe whenever navigateTo changes
-  // identity. (Replaces the experimental React useEffectEvent API, which is
-  // not available in the stable React shipped with this Next.js version.)
-  // Written via useEffect (not in the render body) so render stays pure.
-  const navigateToRef = useRef(navigateTo);
-  useEffect(() => {
-    navigateToRef.current = navigateTo;
-  });
-
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.altKey && e.key === "ArrowLeft" && prevId) {
+      if (e.altKey && e.key === "ArrowLeft" && prevHref) {
         e.preventDefault();
-        navigateToRef.current(prevId);
+        router.push(prevHref);
       }
-      if (e.altKey && e.key === "ArrowRight" && nextId) {
+      if (e.altKey && e.key === "ArrowRight" && nextHref) {
         e.preventDefault();
-        navigateToRef.current(nextId);
+        router.push(nextHref);
       }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [prevId, nextId]);
+  }, [router, prevHref, nextHref]);
+
+  // The arrows walk the list the back link returns to, so they name it.
+  const listName = backLabel ? backLabel.toLowerCase() : "traces";
 
   return (
     <div className="flex items-center gap-2 px-2.5 py-2">
@@ -235,28 +257,20 @@ function TraceNavToolbar({
       )}
 
       <div className="flex items-center gap-0.5">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7 shrink-0"
-          disabled={!prevId}
-          onClick={() => prevId && navigateTo(prevId)}
-          aria-label="Previous trace"
-          type="button"
+        <TraceStep
+          href={prevHref}
+          label="Previous trace"
+          title={`Previous in ${listName} (Alt+←)`}
         >
           <ChevronLeft className="h-4 w-4" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7 shrink-0"
-          disabled={!nextId}
-          onClick={() => nextId && navigateTo(nextId)}
-          aria-label="Next trace"
-          type="button"
+        </TraceStep>
+        <TraceStep
+          href={nextHref}
+          label="Next trace"
+          title={`Next in ${listName} (Alt+→)`}
         >
           <ChevronRight className="h-4 w-4" />
-        </Button>
+        </TraceStep>
       </div>
 
       <div className="relative flex-1">
@@ -386,8 +400,8 @@ function TraceNavigation({
   searchQuery,
   onSearchQueryChange,
   commentCounts,
-  prevId,
-  nextId,
+  prevHref,
+  nextHref,
   onCollapse,
 }: {
   run: TraceDetail;
@@ -399,8 +413,8 @@ function TraceNavigation({
   searchQuery: string;
   onSearchQueryChange: (value: string) => void;
   commentCounts: Record<string, number>;
-  prevId: string | null;
-  nextId: string | null;
+  prevHref: string | null;
+  nextHref: string | null;
   onCollapse?: () => void;
 }) {
   return (
@@ -413,8 +427,8 @@ function TraceNavigation({
           backLabel={backLabel}
           searchQuery={searchQuery}
           onSearchQueryChange={onSearchQueryChange}
-          prevId={prevId}
-          nextId={nextId}
+          prevHref={prevHref}
+          nextHref={nextHref}
         />
         <div className="flex items-center px-2.5 pb-2 pt-0.5">
           <TraceNavTabs run={run} activeView={activeView} onActiveViewChange={onActiveViewChange} />
@@ -474,8 +488,8 @@ export function TraceWorkspace({
   backLabel,
   className,
   refreshRun,
-  prevId = null,
-  nextId = null,
+  prevHref = null,
+  nextHref = null,
   prototypeNavCollapsed = false,
 }: TraceWorkspaceProps) {
   const searchParams = useSearchParams();
@@ -615,8 +629,8 @@ export function TraceWorkspace({
                 backLabel={backLabel}
                 searchQuery={searchQuery}
                 onSearchQueryChange={setSearchQuery}
-                prevId={prevId}
-                nextId={nextId}
+                prevHref={prevHref}
+                nextHref={nextHref}
               />
             </div>
             <div className="min-h-0 flex-1">
@@ -653,8 +667,8 @@ export function TraceWorkspace({
                   searchQuery={searchQuery}
                   onSearchQueryChange={setSearchQuery}
                   commentCounts={commentCounts}
-                  prevId={prevId}
-                  nextId={nextId}
+                  prevHref={prevHref}
+                  nextHref={nextHref}
                   onCollapse={toggleCollapse}
                 />
               </div>
@@ -689,16 +703,16 @@ export function TraceWorkspacePage({
   backHref = "/traces",
   backLabel = "Traces",
   className,
-  adjacentPrevId = null,
-  adjacentNextId = null,
+  prevHref = null,
+  nextHref = null,
   prototypeNavCollapsed = false,
 }: {
   run: TraceDetail;
   backHref?: string;
   backLabel?: string;
   className?: string;
-  adjacentPrevId?: string | null;
-  adjacentNextId?: string | null;
+  prevHref?: string | null;
+  nextHref?: string | null;
   /** PROTOTYPE (?chrome=A density study): start the nav on its rail. */
   prototypeNavCollapsed?: boolean;
 }) {
@@ -712,8 +726,8 @@ export function TraceWorkspacePage({
         backHref={backHref}
         backLabel={backLabel}
         refreshRun={() => router.refresh()}
-        prevId={adjacentPrevId}
-        nextId={adjacentNextId}
+        prevHref={prevHref}
+        nextHref={nextHref}
         prototypeNavCollapsed={prototypeNavCollapsed}
         className="h-full"
       />
