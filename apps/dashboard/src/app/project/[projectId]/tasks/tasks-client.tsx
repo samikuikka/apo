@@ -173,6 +173,10 @@ export function AgentTasksClient({
     if (!url.has("view") && initialViewId == null) {
       setActiveViewId(remembered?.view ?? MAIN_VIEW_ID);
     }
+    // Archived mode is URL-only and deliberately not remembered. Reset it
+    // from the same hook the initial state reads, so a project switch
+    // starts clean while an ?archived=1 arrival stays.
+    setArchivedActiveState(searchParams.get("archived") === "1");
     setMainCohort(
       remembered?.main ?? { model: null, effort: null, since: null, provider: null },
     );

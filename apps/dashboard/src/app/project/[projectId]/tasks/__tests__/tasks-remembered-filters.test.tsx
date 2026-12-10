@@ -9,7 +9,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { AgentTasksClient } from "@/app/project/[projectId]/tasks/tasks-client";
-import type { AgentTaskSummary } from "@/lib/agent-task-api";
+import type { AgentTaskSummary, ArchivedAgentTask } from "@/lib/agent-task-api";
 import type { ProjectTaskSource } from "@/lib/projects-api";
 
 // This vitest jsdom exposes an inert localStorage (no methods at all), so
@@ -105,6 +105,19 @@ const taskSource = {
   inventory_stale: false,
 } as unknown as ProjectTaskSource;
 
+function archivedEntry(): ArchivedAgentTask {
+  return {
+    task_id: "ai-sdk-agent/serving-integrity",
+    display_name: "serving-integrity",
+    folder_path: "ai-sdk-agent",
+    task_path: "ai-sdk-agent/serving-integrity",
+    removed_at: "2026-10-15T12:00:00Z",
+    source_commit_sha: "2d81b43d9aa",
+    run_count: 43,
+    run_stats: null,
+  };
+}
+
 const savedView = {
   id: "v-91",
   label: "Opus only",
@@ -148,6 +161,8 @@ describe("Tasks page — remembered filters", () => {
     window.history.replaceState(null, "", "/");
     const { fetchSavedViews } = await import("@/lib/agent-task-view-api");
     vi.mocked(fetchSavedViews).mockResolvedValue([]);
+    const { listArchivedAgentTasks } = await import("@/lib/agent-task-api");
+    vi.mocked(listArchivedAgentTasks).mockResolvedValue([]);
   });
 
   it("stores the status and search as they are set, and forgets them on Clear all", async () => {
@@ -191,6 +206,25 @@ describe("Tasks page — remembered filters", () => {
     expect(
       await screen.findByRole("button", { name: "Remove Failed filter" }),
     ).toBeInTheDocument();
+  });
+
+  it("leaves the archived mode behind on a project switch", async () => {
+    const { listArchivedAgentTasks } = await import("@/lib/agent-task-api");
+    vi.mocked(listArchivedAgentTasks).mockResolvedValue([archivedEntry()]);
+    const user = userEvent.setup();
+    const view = renderTasks();
+
+    await user.click(screen.getByRole("button", { name: "Status filter" }));
+    await user.click(screen.getByRole("menuitemcheckbox", { name: /Archived/ }));
+    await user.keyboard("{Escape}");
+    expect(await screen.findByText(/not in the active suite/)).toBeInTheDocument();
+
+    project.id = "beta-evals";
+    window.history.replaceState(null, "", "/project/beta-evals/tasks");
+    view.rerender(tasksElement());
+
+    expect(screen.queryByText(/not in the active suite/)).not.toBeInTheDocument();
+    expect(screen.getByText("refund")).toBeInTheDocument();
   });
 
   it("restores the remembered status and search on a visit without them in the URL", async () => {
