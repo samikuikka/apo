@@ -61,7 +61,7 @@ def run_list_filters(
     except SpanFilterError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     # A malformed label 422s rather than silently matching nothing (same rule
-    # as the run lists).
+    # as the agent task run lists).
     try:
         labels = parse_label_filters(label or [])
     except ValueError as error:
