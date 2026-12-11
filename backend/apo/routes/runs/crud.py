@@ -22,7 +22,6 @@ from ...services.project_memberships import (
     list_readable_projects_from_request,
 )
 from ...services.projection_io import hydrate_calls_from_spans
-from ...services.trace_search import SpanFilterError, parse_span_filter
 from ...services.trace_repository import derive_capabilities
 from ...db_helpers import as_column, ensure_utc_datetime
 from ...models import (
@@ -41,7 +40,6 @@ from ...models import (
 )
 from ...metrics import calculate_and_store_aggregate_metrics
 from ...services.demo_workspace import require_project_not_demo, require_run_not_demo
-from ...services.filters import split_csv_param
 from ...services.trace_backend import parse_model_providers
 from .bulk_export import BulkExportRequest, export_runs
 from ...models.columns import (

@@ -209,12 +209,12 @@ def adjacent_run_ids(
         )
         before = (sort_col < value) | ((sort_col == value) & (RUN_ID_COL < run.id))
 
-    larger = session.execute(
+    larger = session.exec(
         statement.where(after).order_by(*_order_key(sort_col, "asc")).limit(1)
-    ).scalar_one_or_none()
-    smaller = session.execute(
+    ).first()
+    smaller = session.exec(
         statement.where(before).order_by(*_order_key(sort_col, "desc")).limit(1)
-    ).scalar_one_or_none()
+    ).first()
     # Descending lists put larger keys above; ascending lists put them below.
     return (smaller, larger) if sort_order == "asc" else (larger, smaller)
 
