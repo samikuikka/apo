@@ -2,9 +2,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 const TREE_ROWS = [0, 1, 2, 2, 3, 2, 1, 2, 3, 3, 2, 1, 2, 1];
 
-// The trace page's own loading state, in the shape of the page: the call
-// tree on the left, the selected call on the right. Without it a trace
-// borrows the trace list's skeleton, as would stepping to the next trace.
+// Without this file a trace page borrows the trace list's skeleton, as would
+// stepping to the next trace.
 export default function TraceLoading() {
   return (
     <div role="status" aria-label="Loading trace" className="h-full">

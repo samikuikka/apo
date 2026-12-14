@@ -11,6 +11,7 @@ const LIST_KEYS = [
   "environment",
   "session_id",
   "user_id",
+  "label",
   "tags",
   "models",
   "providers",
@@ -24,6 +25,7 @@ const LIST_KEYS = [
   "span_filter",
   "min_duration_ms",
   "max_duration_ms",
+  "timePreset",
   "created_after",
   "created_before",
   "status",
@@ -35,20 +37,33 @@ const LIST_KEYS = [
 /** In the URL, the unfiltered list: distinct from no `list` at all. */
 const ALL_TRACES = "all";
 
-type SearchParamsLike = { get(name: string): string | null };
+type SearchParamsLike = {
+  get(name: string): string | null;
+  getAll(name: string): string[];
+};
 
 /** The filter and sort part of a query string, in a stable key order. */
 export function traceListQuery(params: SearchParamsLike): string {
   const query = new URLSearchParams();
   for (const key of LIST_KEYS) {
-    const value = params.get(key);
-    if (value) query.set(key, value);
+    for (const value of params.getAll(key)) {
+      if (value) query.append(key, value);
+    }
   }
   return query.toString();
 }
 
-export function traceListParams(listQuery: string): Record<string, string> {
-  return Object.fromEntries(new URLSearchParams(listQuery));
+/** As query params for the adjacent-runs call; repeated keys (the label
+ * filter) come back as arrays so the request repeats them. */
+export function traceListParams(listQuery: string): Record<string, string | string[]> {
+  const params: Record<string, string | string[]> = {};
+  for (const [key, value] of new URLSearchParams(listQuery)) {
+    const existing = params[key];
+    if (existing === undefined) params[key] = value;
+    else if (Array.isArray(existing)) existing.push(value);
+    else params[key] = [existing, value];
+  }
+  return params;
 }
 
 /**

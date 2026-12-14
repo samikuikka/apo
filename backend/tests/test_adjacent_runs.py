@@ -1,4 +1,4 @@
-# pyright: reportAny=false, reportMissingParameterType=false, reportUnknownArgumentType=false, reportUnknownMemberType=false, reportUnknownParameterType=false, reportUnknownVariableType=false, reportUnusedCallResult=false
+# pyright: reportAny=false, reportCallIssue=false, reportMissingParameterType=false, reportUnknownArgumentType=false, reportUnknownMemberType=false, reportUnknownParameterType=false, reportUnknownVariableType=false, reportUntypedFunctionDecorator=false, reportUnusedCallResult=false
 
 """A trace's previous/next are the rows above and below it in the run list
 that the same filters and sort produce."""
@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from apo.models import RunDB
+from apo.models.db import AgentTaskBatchRunDB, AgentTaskRunDB
 
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
@@ -117,6 +118,49 @@ def test_trace_outside_the_filters_gets_the_rows_it_would_sit_between(
     session.commit()
 
     assert _adjacent(client, "other", "task_id=chat/one") == ("t1-new", "t1-old")
+
+
+def test_walk_stays_inside_repeated_label_filters(
+    client: TestClient, session: Session
+):
+    _create_run(session, "prod-new", minutes_ago=1)
+    _create_run(session, "unlabelled", minutes_ago=2)
+    _create_run(session, "prod-old", minutes_ago=3)
+    session.add(
+        AgentTaskBatchRunDB(
+            id="batch",
+            project="p",
+            selection_type="caller-task",
+            environment="default",
+            run_metadata={
+                "trigger": {"source": "api"},
+                "labels": {"customer": {"id": "acme", "name": "Acme"}},
+            },
+            status="completed",
+            total_tasks=2,
+            created_at=NOW,
+        )
+    )
+    for run_id in ("prod-new", "prod-old"):
+        session.add(
+            AgentTaskRunDB(
+                id=f"task-{run_id}",
+                batch_run_id="batch",
+                task_id="chat/one",
+                task_path="chat/one",
+                status="passed",
+                pass_result=True,
+                trace_run_id=run_id,
+                started_at=NOW,
+                completed_at=NOW,
+            )
+        )
+    session.commit()
+
+    listed = _assert_walk_matches_list(client, "label=customer:acme")
+
+    assert listed == ["prod-new", "prod-old"]
+    assert _adjacent(client, "unlabelled", "label=customer:acme") == ("prod-new", "prod-old")
 
 
 def test_nonexistent_run_returns_404(client: TestClient):

@@ -4,6 +4,7 @@ import {
   traceHref,
   traceListHref,
   traceListLabel,
+  traceListParams,
   traceListQuery,
 } from "../trace-list-context";
 
@@ -44,5 +45,22 @@ describe("trace list context", () => {
     expect(traceListLabel("sort_by=duration_ms")).toBe("Traces");
     expect(traceListLabel("task_id=chat%2Fone")).toBe("Task traces");
     expect(traceListLabel("task_id=chat%2Fone&status=error")).toBe("Filtered traces");
+  });
+
+  it("keeps the label filter, one param per selected value", () => {
+    const listUrl = new URLSearchParams("label=env:prod&label=team:x&status=error");
+    const query = traceListQuery(listUrl);
+    expect(query).toBe("label=env%3Aprod&label=team%3Ax&status=error");
+
+    const href = traceHref("acme", "run-1", query);
+    const listParam = new URL(href, "http://x").searchParams.get("list") ?? "";
+    expect(traceListParams(listParam).label).toEqual(["env:prod", "team:x"]);
+  });
+
+  it("keeps the time preset alongside the range it stands for", () => {
+    const listUrl = new URLSearchParams("timePreset=24h&created_after=2026-12-13T00:00:00Z");
+    expect(traceListQuery(listUrl)).toBe(
+      "timePreset=24h&created_after=2026-12-13T00%3A00%3A00Z",
+    );
   });
 });

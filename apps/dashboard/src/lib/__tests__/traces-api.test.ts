@@ -36,6 +36,18 @@ describe("getAdjacentTraces", () => {
     expect(calledUrl).toContain("sort_order=asc");
   });
 
+  it("repeats the label filter, one param per value", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ prev_id: null, next_id: null }),
+    });
+
+    await getAdjacentTraces("r1", undefined, "label=env%3Aprod&label=team%3Ax");
+
+    const calledUrl = mockFetch.mock.calls[0][0] as string;
+    expect(calledUrl).toContain("label=env%3Aprod&label=team%3Ax");
+  });
+
   it("omits sort params when not provided", async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
