@@ -3,6 +3,7 @@ import { Noto_Sans } from "next/font/google";
 import "./globals.css";
 import { TopNav } from "@/components/top-nav";
 import { AuthProvider } from "@/components/auth-provider";
+import { auth } from "@/auth";
 
 const fontSans = Noto_Sans({ subsets: ["latin"], variable: "--font-sans" });
 
@@ -57,15 +58,18 @@ function parsePublicUrl(raw: string | undefined): URL | undefined {
   }
 }
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // The server already knows the session; handing it over lets the first
+  // paint show the signed-in nav instead of "Sign in" until the client asks.
+  const session = await auth();
   return (
     <html lang="en" className={`dark ${fontSans.variable}`}>
       <body className="antialiased">
-        <AuthProvider>
+        <AuthProvider session={session}>
           <TopNav />
           {children}
         </AuthProvider>
