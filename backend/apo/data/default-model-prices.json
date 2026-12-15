@@ -1492,6 +1492,29 @@
       ]
     },
     {
+      "_doc": "DeepSeek V4.1 Flash 1214 checkpoint (released 2026-12-14), routed by bind's proxy through OpenRouter to DeepSeek's own endpoint. Pinned there since bindlegal/litellm#380; before it, OpenRouter could send the id to any of ~30 hosts, the cheapest first. $0.15/$0.60 per MTok with a $0.003 cache read are DeepSeek's endpoint rates in OpenRouter's endpoint catalog (2026-12-15). Anchored to the -1214 suffix so a later checkpoint does not inherit these rates. DeepSeek charges no cache-write premium, so cache_write_5m equals the input rate.",
+      "match_pattern": "(?i)^deepseek-v4[.-]1-flash-1214$",
+      "provider": "generic",
+      "display_name": "DeepSeek V4.1 Flash 1214",
+      "start_date": null,
+      "updated_at": "2026-12-15T00:00:00Z",
+      "last_reviewed": "2026-12",
+      "pricing_tiers": [
+        {
+          "name": "default",
+          "is_default": true,
+          "priority": 0,
+          "conditions": [],
+          "prices": {
+            "input": 0.15,
+            "cache_read": 0.003,
+            "cache_write_5m": 0.15,
+            "output": 0.6
+          }
+        }
+      ]
+    },
+    {
       "_doc": "OpenRouter marks this rotating alias with floor pricing (~ prefix), so a provider may charge up to these rates: $0.96/$2.88 per MTok, $0.088 cache read. Pinning the floor under-charges worst-case, which beats arriving unpriced; the dated deepseek-v4-pro-0813 build carries its own entry. DeepSeek charges no cache-write premium \u2014 writes bill as ordinary input, so cache_write_5m equals the input rate. OpenRouter rates read from https://openrouter.ai/api/v1/models on 2026-09-16.",
       "match_pattern": "(?i)^deepseek-pro-latest$",
       "provider": "generic",
