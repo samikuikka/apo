@@ -8,7 +8,7 @@ These tests seed the collision and assert each lookup helper and service
 function respects the Project boundary.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import cast
 
 from fastapi import Request
@@ -99,7 +99,6 @@ def test_aggregate_metrics_isolate_by_project(session: Session) -> None:
     """Aggregate computation sums only the scoped project's calls."""
     session.add(_make_run("alpha"))
     session.add(_make_run("beta"))
-    # Alpha's call costs 0.10; beta's costs 5.00.
     session.add(_make_call("alpha", cost=0.10))
     session.add(_make_call("beta", cost=5.00))
     session.commit()
@@ -126,7 +125,6 @@ def test_record_score_then_get_isolates_by_project(session: Session) -> None:
         project="alpha",
     )
 
-    # Scoped read for alpha returns the score.
     alpha_scores = get_scores_for_trace(session, "shared-trace", "alpha")
     assert len(alpha_scores) == 1
     assert alpha_scores[0].project == "alpha"
@@ -158,15 +156,34 @@ def test_select_run_metric_respects_project_scope(session: Session) -> None:
 def test_adjacent_runs_stay_within_project(session: Session) -> None:
     """Navigation must not cross project boundaries for shared trace ids."""
     now = datetime(2026, 7, 13, tzinfo=timezone.utc)
-    # Alpha has r1 < r2 < r3 by created_at; beta has only r2 with the same id.
-    session.add(RunDB(id="r2", project="alpha", created_at=now, call_count=0))
-    session.add(RunDB(id="r2", project="beta", created_at=now, call_count=0))
+    # Alpha's r2 sits between r1 and r3. Beta shares the r2 id and adds rows
+    # that would be r2's direct neighbours if the lookup dropped the scope.
+    runs = [
+        ("r1", "alpha", -2),
+        ("b2", "beta", -1),
+        ("r2", "alpha", 0),
+        ("r2", "beta", 0),
+        ("b1", "beta", 1),
+        ("r3", "alpha", 2),
+    ]
+    for run_id, project, minutes in runs:
+        session.add(
+            RunDB(
+                id=run_id,
+                project=project,
+                created_at=now + timedelta(minutes=minutes),
+                call_count=0,
+            )
+        )
     session.commit()
 
-    # Alpha's r2 should resolve to alpha's row, not beta's.
     result = get_adjacent_runs(
-        "r2", _REQ, filters=RunListFilters(project="alpha"), session=session
+        "r2",
+        _REQ,
+        filters=RunListFilters(project="alpha"),
+        sort_by="created_at",
+        sort_order="desc",
+        session=session,
     )
-    # No adjacent runs in alpha (only r2 exists there), so both are None.
-    assert result.prev_id is None
-    assert result.next_id is None
+    assert result.prev_id == "r3"
+    assert result.next_id == "r1"

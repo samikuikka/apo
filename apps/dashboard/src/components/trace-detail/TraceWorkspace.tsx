@@ -540,8 +540,6 @@ export function TraceWorkspace({
 
   const prevIsLiveRef = useRef(isLive);
   useEffect(() => {
-    // The trace just completed: pull final state once so the detail pane gets
-    // authoritative input/output/cost for every span.
     if (prevIsLiveRef.current && !isLive) {
       refreshRunRef.current?.();
     }
