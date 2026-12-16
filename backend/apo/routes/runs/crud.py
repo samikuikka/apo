@@ -683,7 +683,6 @@ def bulk_delete_runs(
     """Delete runs and their metrics/calls in one Project. Admin only; 404 if
     any requested id is missing from the Project. Cascade deletes are scoped
     by Project so shared OTel ids can't cross tenants."""
-    # Require admin for bulk destructive operations.
     enforce_project_role_from_request(http_request, session, project, minimum_role="admin")
     if not request.run_ids:
         raise HTTPException(status_code=400, detail="No run IDs provided")
@@ -709,8 +708,6 @@ def bulk_delete_runs(
     for run in existing_runs:
         require_project_not_demo(run.project)
 
-    # Scope cascade deletes by project so a shared OTel id cannot delete another
-    # project's metrics/calls.
     deleted_metrics = session.exec(
         delete(RunMetricDB).where(
             as_column(cast(object, RunMetricDB.run_id)).in_(request.run_ids),
@@ -747,12 +744,8 @@ def bulk_export_runs(
 ):
     """Export runs in the requested format. Requires member read on the
     target Project."""
-    # Require member on the target Project.
     enforce_project_read_from_request(http_request, session, project)
     return export_runs(session, request.run_ids, project, request.format)
-
-
-# ── Replay / re-projection ─────────────────────────
 
 
 @router.post("/{run_id}/reproject")
@@ -767,9 +760,6 @@ def reproject_run(
     Reads canonical spans from ``OtlpSpanDB`` and re-projects them into
     ``RunDB`` / ``LoggedCallDB``. Use this after a mapper change to update
     the product tables without re-ingesting the raw payload.
-
-    Criterion #2: "The same raw canonical span can be replayed to
-    produce a new Trace Projection after a mapper change."
 
     The ``project`` query parameter specifies which project the trace belongs
     to (required because canonical spans are scoped by project).
