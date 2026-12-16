@@ -14,9 +14,9 @@ export function generateMetadata(): Metadata {
     // produces correct absolute og:image URLs for social media crawlers.
     metadataBase: parsePublicUrl(publicUrl),
     // Each page declares its own title (e.g. "Runs", "Trace abc123") and the
-    // "%s" template shows it verbatim — no "apo" suffix, since the suffix
+    // "%s" template shows it verbatim, with no "apo" suffix, since the suffix
     // adds no value in a browser tab. The root/landing page falls back to
-    // "apo" below — it IS the app, so the bare name belongs there.
+    // "apo" below; it IS the app, so the bare name belongs there.
     title: { default: "apo", template: "%s" },
     description:
       "Capability testing for agent harnesses: define what the agent must be capable of, run the real system, get pass or fail with evidence.",

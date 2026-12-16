@@ -104,7 +104,7 @@ class RunListFilters:
     bookmarked: bool | None = None
     allowed_projects: list[str] | None = None
     # Run labels (``run_metadata.labels`` on the trace's parent batch):
-    # ids OR within a key, AND across keys — same semantics as the run lists.
+    # ids OR within a key, AND across keys, same semantics as the run lists.
     labels: dict[str, list[str]] = field(default_factory=dict)
 
 
@@ -291,7 +291,7 @@ def _apply_attribute_filters(
     if filters.tags:
         statement = apply_tag_filters(statement, filters.tags)
     if filters.search:
-        # Wildcards in the user's text match literally — SQLite LIKE has
+        # Wildcards in the user's text match literally; SQLite LIKE has
         # no default escape character, so ESCAPE is explicit.
         like = f"%{_escape_like_text(filters.search)}%"
         statement = statement.where(

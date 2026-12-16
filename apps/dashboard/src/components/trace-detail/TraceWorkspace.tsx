@@ -532,8 +532,7 @@ export function TraceWorkspace({
   );
   // Hold the latest refreshRun in a ref so the completion effect below doesn't
   // depend on the prop's identity; an inline `() => router.refresh()` from the
-  // parent would otherwise re-arm the effect on every parent render. Latest-ref
-  // pattern, same as navigateToRef in TraceNavToolbar.
+  // parent would otherwise re-arm the effect on every parent render.
   const refreshRunRef = useRef(refreshRun);
   useEffect(() => {
     refreshRunRef.current = refreshRun;
