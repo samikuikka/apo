@@ -81,6 +81,9 @@ export interface LoggedCall {
   completion_start_time?: string | null;
   end_time?: string | null;
   observation_type?: string;
+  /** Made by the evaluation harness (`apo.harness`: a simulated user, a
+   * turn-done check), not by the agent under test. */
+  harness?: boolean;
   status_message?: string | null;
   time_to_first_token_ms?: number | null;
   metadata?: Record<string, unknown> | null;
