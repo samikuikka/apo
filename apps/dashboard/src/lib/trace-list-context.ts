@@ -42,7 +42,6 @@ type SearchParamsLike = {
   getAll(name: string): string[];
 };
 
-/** The filter and sort part of a query string, in a stable key order. */
 export function traceListQuery(params: SearchParamsLike): string {
   const query = new URLSearchParams();
   for (const key of LIST_KEYS) {
