@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { ConversationTranscript } from "../conversation-transcript";
 import type { ChatMessage } from "@/lib/conversation-from-trace";
 
@@ -93,9 +93,51 @@ function toolCall(name: string, args: unknown): ChatMessage {
   };
 }
 
+function open(name: RegExp) {
+  fireEvent.click(screen.getByRole("button", { name }));
+}
+
+describe("ConversationTranscript layout", () => {
+  it("shows what was said and folds the machinery around it", () => {
+    transcript([
+      { role: "system", content: "You are a contracts agent." },
+      {
+        role: "user",
+        content: "<system-reminder>Today is Monday.</system-reminder>\n\nWhich clause differs?",
+      },
+      { ...toolCall("read", { path: "/a.docx" }), thinking: "I should open the file." },
+      { role: "tool", content: "clause text", name: "read", tool_call_id: "call_1" },
+      { role: "assistant", content: "The survival clause." },
+    ]);
+
+    expect(screen.getByText("Which clause differs?")).toBeInTheDocument();
+    expect(screen.getByText("The survival clause.")).toBeInTheDocument();
+    expect(screen.getByText("2 messages · 1 tool call")).toBeInTheDocument();
+    for (const name of [/System prompt/, /Injected context/, /Thinking/, /read/]) {
+      expect(screen.getByRole("button", { name })).toHaveAttribute("aria-expanded", "false");
+    }
+    expect(screen.queryByText("You are a contracts agent.")).toBeNull();
+
+    open(/Injected context/);
+    expect(screen.getByText("Today is Monday.")).toBeInTheDocument();
+  });
+
+  it("opens a call and its output with one click", () => {
+    transcript([
+      toolCall("read", { path: "/a.docx" }),
+      { role: "tool", content: "clause text", name: "read", tool_call_id: "call_1" },
+    ]);
+
+    open(/read/);
+    expect(screen.getByText("/a.docx")).toBeInTheDocument();
+    expect(screen.getByText("clause text")).toBeInTheDocument();
+  });
+});
+
 describe("ConversationTranscript tool calls", () => {
-  it("shows a call's scalar arguments as labelled rows, whole, without a click", () => {
+  it("shows a call's scalar arguments as labelled rows, whole", () => {
     transcript([toolCall("bash", { command: LONG_COMMAND, timeout: 30 })]);
+    open(/bash/);
 
     expect(screen.getByText("Command")).toBeInTheDocument();
     expect(screen.getByText(LONG_COMMAND)).toBeInTheDocument();
@@ -108,7 +150,8 @@ describe("ConversationTranscript tool calls", () => {
       toolCall("edit", { path: "/a.docx", edits: [{ find: "five years", replace: "three years" }] }),
     ]);
 
-    expect(screen.getByText("edit path: /a.docx +1 more")).toBeInTheDocument();
+    expect(screen.getByText("path: /a.docx +1 more")).toBeInTheDocument();
+    open(/edit/);
     // The row inside the edits array, depth 2, which the summary policy collapses.
     expect(jsonTree()).toBeInTheDocument();
     const inBody = screen.getAllByText(/three years/).filter((el) => !el.closest("button"));
@@ -121,21 +164,23 @@ describe("ConversationTranscript tool calls", () => {
       replace: `after-${index}`,
     }));
     transcript([toolCall("edit", { path: "/a.docx", edits })]);
+    open(/edit/);
 
     expect(jsonTree()).toBeInTheDocument();
     expect(screen.queryByText("after-1000")).toBeNull();
     expect(screen.getByText("Array(1001)")).toBeInTheDocument();
   });
 
-  it("summarizes the call by its values on the message row", () => {
+  it("summarizes the call by its values on its row", () => {
     transcript([toolCall("read", { path: "/home/user/a.docx" })]);
 
-    expect(screen.getByText("read path: /home/user/a.docx")).toBeInTheDocument();
+    expect(screen.getByText("path: /home/user/a.docx")).toBeInTheDocument();
   });
 
   it("keeps plain-text tool output verbatim, line breaks included", () => {
     const stdout = "total 20\ndrwxr-xr-x 2 user user 4096 .\n-rw-r--r-- 1 user user 512 a.docx";
     transcript([{ role: "tool", content: stdout }]);
+    open(/tool-result/);
 
     const pre = Array.from(document.querySelectorAll("pre")).find((el) =>
       el.textContent === stdout,
