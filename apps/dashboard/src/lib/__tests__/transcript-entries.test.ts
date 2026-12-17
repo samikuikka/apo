@@ -27,6 +27,15 @@ describe("splitInjectedContext", () => {
 });
 
 describe("toTranscriptEntries", () => {
+  it("tells the opening prompt from a system message later in the conversation", () => {
+    const entries = toTranscriptEntries([
+      { role: "system", content: "You are an agent." },
+      { role: "user", content: "Hi" },
+      { role: "system", content: "A tool was added." },
+    ]);
+    expect(entries.map((e) => e.kind === "system" && e.opening)).toEqual([true, false, false]);
+  });
+
   it("joins parallel results to their calls by id, whatever order they arrive in", () => {
     const entries = toTranscriptEntries([
       calls(["a", "bash"], ["b", "bash"]),

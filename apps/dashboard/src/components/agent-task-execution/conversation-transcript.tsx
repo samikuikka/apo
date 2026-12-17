@@ -247,7 +247,7 @@ function EntryView({ entry }: { entry: TranscriptEntry }) {
       return <ToolRow entry={entry} />;
     case "system":
       return (
-        <Disclosure icon={FileText} label="System prompt">
+        <Disclosure icon={FileText} label={entry.opening ? "System prompt" : "System message"}>
           <PlainOutput text={entry.text} />
         </Disclosure>
       );

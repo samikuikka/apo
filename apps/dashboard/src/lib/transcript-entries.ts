@@ -8,7 +8,8 @@ import type { ChatMessage } from "./conversation-from-trace";
 
 export type TranscriptEntry =
   | { kind: "message"; role: string; text: string }
-  | { kind: "system"; text: string }
+  /** `opening`: the prompt the conversation starts from, not a later system message. */
+  | { kind: "system"; text: string; opening: boolean }
   | { kind: "context"; text: string }
   | { kind: "thinking"; text: string }
   | { kind: "tool"; name: string; args: string | null; output: string | null };
@@ -74,7 +75,13 @@ export function toTranscriptEntries(messages: ChatMessage[]): TranscriptEntry[] 
     }
 
     if (message.role === "system" || message.role === "developer") {
-      if (content) entries.push({ kind: "system", text: content });
+      if (content) {
+        entries.push({
+          kind: "system",
+          text: content,
+          opening: entries.every((entry) => entry.kind === "system"),
+        });
+      }
       continue;
     }
 
