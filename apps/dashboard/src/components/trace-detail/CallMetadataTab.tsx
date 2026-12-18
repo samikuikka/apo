@@ -26,14 +26,14 @@ export function CallMetadataTab({ call, run }: CallMetadataTabProps) {
   const model = serving?.model ?? call.model;
 
   return (
-    <div className="space-y-1.5">
+    <div>
       <MetadataRow label="Observation ID" value={<CopyIdPopover ids={[{ label: "Observation ID", value: call.id }, { label: "Trace ID", value: run?.run?.id ?? "" }]}><span className="font-mono cursor-pointer">{call.id}</span></CopyIdPopover>} />
       <MetadataRow label="Step" value={getDisplayName(call)} />
-      <MetadataRow label="Type" value={call.call_type || "—"} />
-      <MetadataRow label="Event" value={eventType ? formatEventLabel(eventType) : "—"} />
+      {call.call_type ? <MetadataRow label="Type" value={call.call_type} /> : null}
+      {eventType ? <MetadataRow label="Event" value={formatEventLabel(eventType)} /> : null}
       <MetadataRow label="Model" value={model && model !== "unknown" ? model : "—"} />
       {serving ? servingRows(serving).map(([label, value]) => <MetadataRow key={label} label={label} value={value} />) : null}
-      <MetadataRow label="Tool" value={call.tool_name || "—"} />
+      {call.tool_name ? <MetadataRow label="Tool" value={call.tool_name} /> : null}
       <MetadataRow label="Started" value={formatDate(call.created_at)} />
       <MetadataRow label="Latency" value={call.latency_ms != null ? `${call.latency_ms.toFixed(0)}ms` : "—"} />
       <MetadataRow label="Tokens" value={tokensValue(call, cache)} />
@@ -42,7 +42,7 @@ export function CallMetadataTab({ call, run }: CallMetadataTabProps) {
       {call.status_message ? <MetadataRow label="Status" value={<span className={call.level === "ERROR" ? "text-destructive font-medium" : ""}>{call.status_message}</span>} /> : null}
       {call.environment && call.environment !== "default" ? <MetadataRow label="Environment" value={<span className="inline-flex items-center border border-border/70 bg-muted/10 px-1.5 py-0.5 text-xs">{call.environment}</span>} /> : null}
       {call.session_id ? <MetadataRow label="Session" value={<span className="font-mono text-xs">{call.session_id}</span>} /> : null}
-      {call.tags?.length ? <MetadataRow label="Tags" value={<div className="flex flex-wrap gap-1 justify-end">{call.tags.map((tag: string) => <span key={tag} className="inline-flex items-center border border-border/70 bg-muted/10 px-1.5 py-0.5 text-xs">{tag}</span>)}</div>} /> : null}
+      {call.tags?.length ? <MetadataRow label="Tags" value={<div className="flex flex-wrap gap-1">{call.tags.map((tag: string) => <span key={tag} className="inline-flex items-center border border-border/70 bg-muted/10 px-1.5 py-0.5 text-xs">{tag}</span>)}</div>} /> : null}
       {call.version ? <MetadataRow label="Version" value={<span className="font-mono text-xs">{call.version}</span>} /> : null}
     </div>
   );
