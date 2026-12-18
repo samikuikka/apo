@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { CopyIdPopover } from "./CopyIdPopover";
+import { MetadataRow } from "./MetadataRow";
 import { RunCostBreakdownTooltip } from "./DimensionBreakdownTooltip";
 import { DimensionMixBar } from "./DimensionMixBar";
 import { CallDetailTabs } from "./CallDetailTabs";
@@ -53,23 +54,6 @@ function Section({
       </header>
       <div>{children}</div>
     </section>
-  );
-}
-
-function MetadataRow({
-  label,
-  value,
-}: {
-  label: string;
-  value: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-start justify-between gap-4 border-b border-border/60 py-2 last:border-b-0">
-      <div className="text-[11px] text-muted-foreground">
-        {label}
-      </div>
-      <div className="text-right text-sm text-foreground">{value}</div>
-    </div>
   );
 }
 
@@ -260,7 +244,7 @@ export function TraceDetailTabs({ run }: TraceDetailTabsProps) {
                 }
               />
               {run.run.environment ? <MetadataRow label="Environment" value={<span className="inline-flex items-center rounded-sm border border-border/70 bg-muted/10 px-1.5 py-0.5 text-[11px]">{run.run.environment}</span>} /> : null}
-              {run.run.tags?.length ? <MetadataRow label="Tags" value={<div className="flex flex-wrap gap-1 justify-end">{run.run.tags.map((tag: string) => <span key={tag} className="inline-flex items-center rounded-sm border border-border/70 bg-muted/10 px-1.5 py-0.5 text-[11px]">{tag}</span>)}</div>} /> : null}
+              {run.run.tags?.length ? <MetadataRow label="Tags" value={<div className="flex flex-wrap gap-1">{run.run.tags.map((tag: string) => <span key={tag} className="inline-flex items-center rounded-sm border border-border/70 bg-muted/10 px-1.5 py-0.5 text-[11px]">{tag}</span>)}</div>} /> : null}
               {run.run.session_id ? <MetadataRow label="Session" value={<span className="font-mono text-xs">{run.run.session_id}</span>} /> : null}
               {run.run.user_id ? <MetadataRow label="User" value={<span className="font-mono text-xs">{run.run.user_id}</span>} /> : null}
               {run.run.primary_model ? <MetadataRow label="Primary Model" value={<span className="font-mono text-xs">{run.run.primary_model}</span>} /> : null}

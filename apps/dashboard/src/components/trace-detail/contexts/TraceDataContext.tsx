@@ -9,7 +9,7 @@
 
 import { createContext, use, useMemo, useCallback, useRef, useState, ReactNode } from "react";
 import { computeCumulativeMetrics, type CumulativeMetrics } from "@/lib/cumulative-metrics";
-import type { GenerationRates, ServingIdentity } from "@/lib/serving-types";
+import type { ServingIdentity } from "@/lib/serving-types";
 
 export interface TraceMetric {
   metric_name: string;
@@ -132,7 +132,6 @@ export interface LoggedCall {
   pricing_quality?: "reported" | "qualified" | "model_only" | "unpriced" | "ambiguous" | null;
   matched_serving?: Record<string, string | null> | null;
   serving?: ServingIdentity | null;
-  rates?: GenerationRates | null;
 }
 
 export type TraceObservation = LoggedCall;

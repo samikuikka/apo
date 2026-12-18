@@ -10,10 +10,8 @@ import userEvent from "@testing-library/user-event";
 
 import { ServingSummary } from "../ServingSummary";
 import { ServingDisclosure } from "../ServingDisclosure";
-import { GenerationServingDetails } from "../GenerationServingDetails";
 import type {
   CostCoverage,
-  GenerationRates,
   ServingGroup,
   ServingIdentity,
   ServingSummary as ServingSummaryData,
@@ -167,7 +165,7 @@ describe("ServingSummary", () => {
       expect(screen.getByText("example-model")).toBeInTheDocument();
       expect(screen.getByText("7")).toBeInTheDocument();
       expect(screen.getByText("120 tok/s \u00b7 3")).toBeInTheDocument();
-      expect(screen.getByText("All Output")).toBeInTheDocument();
+      expect(screen.queryByText("All Output")).not.toBeInTheDocument();
         expect(screen.getByText(/Cost coverage: reported \$0\.00/)).toBeInTheDocument();
       expect(screen.getByText(/2 unpriced/)).toBeInTheDocument();
     });
@@ -229,7 +227,7 @@ describe("ServingSummary", () => {
       expect(screen.queryByText(/Unknown/)).not.toBeInTheDocument();
     });
 
-    it("labels an unreported group and hides unknown-scope badges", () => {
+    it("labels an unreported group", () => {
       render(
         <ServingSummary
           summary={summary({
@@ -308,83 +306,5 @@ describe("ServingDisclosure", () => {
     expect(screen.getByText("40 calls \u00b7 Not reported")).toBeInTheDocument();
     expect(screen.getByText("2 errored")).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
-  });
-});
-
-describe("GenerationServingDetails", () => {
-  it("renders nothing when identity and rates are both null", () => {
-    const { container } = render(<GenerationServingDetails identity={null} rates={null} />);
-    expect(container).toBeEmptyDOMElement();
-  });
-
-  it("lists only the reported identity dimensions", () => {
-    render(
-      <GenerationServingDetails
-        identity={identity({
-          model: "example-model",
-          api_provider: "openrouter",
-          serving_host: "baseten",
-          route: "nitro",
-          service_tier: "priority",
-          request_model: "example-model",
-          response_model: "example-model",
-        })}
-        rates={null}
-      />,
-    );
-    expect(screen.getByText("openrouter \u00b7 baseten \u00b7 nitro \u00b7 priority")).toBeInTheDocument();
-    expect(screen.getByText("example-model")).toBeInTheDocument();
-    expect(screen.getByText("Served Tier")).toBeInTheDocument();
-    expect(screen.queryByText("Requested Tier")).not.toBeInTheDocument();
-    expect(screen.queryByText("Request Model")).not.toBeInTheDocument();
-    expect(screen.queryByText("Response Model")).not.toBeInTheDocument();
-    expect(screen.queryByText("\u2014")).not.toBeInTheDocument();
-  });
-
-  it("shows the request model only when it differs from the served model (a fallback)", () => {
-    render(
-      <GenerationServingDetails
-        identity={identity({
-          model: "fallback-model",
-          request_model: "primary-model",
-          response_model: "fallback-model",
-        })}
-        rates={null}
-      />,
-    );
-    expect(screen.getByText("Request Model")).toBeInTheDocument();
-    expect(screen.getByText("primary-model")).toBeInTheDocument();
-    expect(screen.queryByText("Response Model")).not.toBeInTheDocument();
-    expect(screen.queryByText("Unknown")).not.toBeInTheDocument();
-  });
-
-  it("renders nothing when the call reported no serving value", () => {
-    const { container } = render(
-      <GenerationServingDetails
-        identity={identity()}
-        rates={{
-          time_to_first_token_ms: null,
-          whole_call_output_tokens_per_second: null,
-          streaming_output_tokens_per_second: null,
-          output_token_scope: "unknown",
-          streaming_unavailable_reason: "missing_timing",
-        }}
-      />,
-    );
-    expect(container).toBeEmptyDOMElement();
-  });
-
-  it("shows TTFT and token scope without the streaming-unavailable reason", () => {
-    const rates: GenerationRates = {
-      time_to_first_token_ms: 500,
-      whole_call_output_tokens_per_second: null,
-      streaming_output_tokens_per_second: null,
-      output_token_scope: "all_output",
-      streaming_unavailable_reason: "scope_mismatch",
-    };
-    render(<GenerationServingDetails identity={null} rates={rates} />);
-    expect(screen.getByText("500 ms")).toBeInTheDocument();
-    expect(screen.getByText("All Output")).toBeInTheDocument();
-    expect(screen.queryByText("token and timing scopes differ")).not.toBeInTheDocument();
   });
 });
