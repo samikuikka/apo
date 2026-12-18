@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { callCacheTokens, wholeCallTokens, wholePromptTokens, type CallCacheTokens } from "@/lib/cumulative-metrics";
 import { formatCostMicro, formatInputCacheSplit, formatTokenBreakdown, formatTokenTotal } from "@/lib/format";
+import { servingIdentityFromCallFields, type ServingIdentity } from "@/lib/serving-types";
 import { CopyIdPopover } from "./CopyIdPopover";
 import { CallCostBreakdownTooltip } from "./DimensionBreakdownTooltip";
 import { MetadataRow } from "./MetadataRow";
@@ -20,6 +21,9 @@ interface CallMetadataTabProps {
 export function CallMetadataTab({ call, run }: CallMetadataTabProps) {
   const eventType = getEventType(call);
   const cache = callCacheTokens(call);
+  const isGeneration = (call.observation_type ?? "").toUpperCase() === "GENERATION";
+  const serving = call.serving ?? (isGeneration ? servingIdentityFromCallFields(call) : null);
+  const model = serving?.model ?? call.model;
 
   return (
     <div className="space-y-1.5">
@@ -27,11 +31,11 @@ export function CallMetadataTab({ call, run }: CallMetadataTabProps) {
       <MetadataRow label="Step" value={getDisplayName(call)} />
       <MetadataRow label="Type" value={call.call_type || "—"} />
       <MetadataRow label="Event" value={eventType ? formatEventLabel(eventType) : "—"} />
-      <MetadataRow label="Model" value={call.model && call.model !== "unknown" ? call.model : "—"} />
+      <MetadataRow label="Model" value={model && model !== "unknown" ? model : "—"} />
+      {serving ? servingRows(serving).map(([label, value]) => <MetadataRow key={label} label={label} value={<span className="font-mono text-xs">{value}</span>} />) : null}
       <MetadataRow label="Tool" value={call.tool_name || "—"} />
       <MetadataRow label="Started" value={formatDate(call.created_at)} />
       <MetadataRow label="Latency" value={call.latency_ms != null ? `${call.latency_ms.toFixed(0)}ms` : "—"} />
-      <MetadataRow label="TTFT" value={call.time_to_first_token_ms != null ? `${call.time_to_first_token_ms.toFixed(0)}ms` : "—"} />
       <MetadataRow label="Tokens" value={tokensValue(call, cache)} />
       <MetadataRow label="Cost" value={call.cost != null ? <CallCostBreakdownTooltip breakdown={call.cost_breakdown} rawUsage={call.raw_usage} modelName={call.model} provenance={call.cost_provenance} cost={call.cost}><span className="font-mono">{formatCostMicro(call.cost)}</span></CallCostBreakdownTooltip> : "\u2014"} />
       {call.end_time ? <MetadataRow label="Ended" value={formatDate(call.end_time)} /> : null}
@@ -42,6 +46,22 @@ export function CallMetadataTab({ call, run }: CallMetadataTabProps) {
       {call.version ? <MetadataRow label="Version" value={<span className="font-mono text-xs">{call.version}</span>} /> : null}
     </div>
   );
+}
+
+/** Who served a generation. Only reported values get a row, and a request or response model only when it is not
+ * the model shown above, which is a gateway fallback. */
+function servingRows(serving: ServingIdentity): [label: string, value: string][] {
+  const otherModel = (value: string | null | undefined) => (value && value !== serving.model ? value : null);
+  const rows: [string, string | null | undefined][] = [
+    ["API Provider", serving.api_provider],
+    ["Serving Host", serving.serving_host],
+    ["Route", serving.route],
+    ["Requested Tier", serving.requested_service_tier],
+    ["Served Tier", serving.service_tier],
+    ["Request Model", otherModel(serving.request_model)],
+    ["Response Model", otherModel(serving.response_model)],
+  ];
+  return rows.filter((row): row is [string, string] => typeof row[1] === "string" && row[1].length > 0);
 }
 
 function tokensValue(call: LoggedCall, cache: CallCacheTokens): ReactNode {

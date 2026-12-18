@@ -67,7 +67,6 @@ export function CallDetailHeader({
   const summaryParts = formatMetaParts([
     call.model && call.model !== "unknown" ? getModelShort(call.model) : null,
     call.latency_ms != null ? `${call.latency_ms.toFixed(0)}ms` : null,
-    call.time_to_first_token_ms != null ? `TTFT ${call.time_to_first_token_ms.toFixed(0)}ms` : null,
     tokPerS != null ? formatTokPerS(tokPerS) : null,
     wholeTotal > 0
       ? formatTokenTotal(wholeTotal, callCacheTokens(call).cache_read_tokens)
