@@ -32,7 +32,7 @@ export function CallMetadataTab({ call, run }: CallMetadataTabProps) {
       <MetadataRow label="Type" value={call.call_type || "—"} />
       <MetadataRow label="Event" value={eventType ? formatEventLabel(eventType) : "—"} />
       <MetadataRow label="Model" value={model && model !== "unknown" ? model : "—"} />
-      {serving ? servingRows(serving).map(([label, value]) => <MetadataRow key={label} label={label} value={<span className="font-mono text-xs">{value}</span>} />) : null}
+      {serving ? servingRows(serving).map(([label, value]) => <MetadataRow key={label} label={label} value={value} />) : null}
       <MetadataRow label="Tool" value={call.tool_name || "—"} />
       <MetadataRow label="Started" value={formatDate(call.created_at)} />
       <MetadataRow label="Latency" value={call.latency_ms != null ? `${call.latency_ms.toFixed(0)}ms` : "—"} />
