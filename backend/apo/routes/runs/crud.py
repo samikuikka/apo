@@ -125,7 +125,7 @@ def update_run(
     run = require_run_not_demo(session, run_id)
 
     _validate_trace_write_access(http_request, session, run_id, run.project)
-    # For non-service-token callers, require member on the derived Project —
+    # For non-service-token callers, require member on the derived Project:
     # the same floor as the other run writes (bookmark, corrections,
     # custom metrics). Viewers can read traces, never mutate them.
     if getattr(http_request.state, "auth_method", None) != "service_token":
@@ -180,7 +180,7 @@ def _enforce_project_read(request: Request, session: Session, project: str) -> N
     """Scope a read to a project the caller belongs to.
 
     The runs/trace read endpoints accept a caller-supplied ``project`` query
-    param and filter by it, but previously only checked API-key *scope* — so
+    param and filter by it, but previously only checked API-key *scope*, so
     any authenticated user (dashboard or API key) could read another
     project's traces by passing ``?project=<other>``. This mirrors the
     membership enforcement the agent-task-run endpoints already apply.
@@ -194,7 +194,7 @@ def _caller_project_scope(request: Request, session: Session) -> list[str] | Non
     """The project ids a caller may read across, or ``None`` for unscoped.
 
     Returns ``None`` in dev/open mode (no ``user_id`` on the request), where
-    the membership system is not active — matching the permissive fallback in
+    the membership system is not active, matching the permissive fallback in
     ``enforce_project_role_from_request``. Otherwise returns exactly the
     projects the caller is a member of, so an unscoped list/aggregate can't
     span tenants.
@@ -243,7 +243,7 @@ def get_distinct_projects(
     if allowed is not None:
         return sorted(allowed)
     # session.exec(select(col)) yields scalars, so index [0] would return the
-    # first character of each name — return the values themselves.
+    # first character of each name, so return the values themselves.
     return list(session.exec(select(RunDB.project).distinct()).all())
 
 
@@ -287,7 +287,7 @@ def get_distinct_metrics(
     statement = select(RunMetricDB.metric_name).distinct()
     if allowed is not None:
         statement = statement.where(RUN_METRIC_PROJECT_COL.in_(allowed))
-    # Scalars, not rows — see get_distinct_projects.
+    # Scalars, not rows; see get_distinct_projects.
     return list(session.exec(statement).all())
 
 
@@ -316,7 +316,7 @@ def get_run_details(
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
 
-    # `?include=messages` needs the heavy columns anyway — slim only applies
+    # `?include=messages` needs the heavy columns anyway, so slim only applies
     # to the metadata-only shape.
     effective_slim = slim and not (include and "messages" in include)
 
@@ -365,7 +365,7 @@ def get_run_details(
         calls = session.exec(calls_query).all()
 
     # Slim mode: resolve I/O from canonical spans (span-less rows keep
-    # their stored columns). In-memory only — nothing is persisted.
+    # their stored columns). In-memory only, nothing is persisted.
     # Skipped in slim mode: re-hydrating would load every span's fat
     # attributes, which is exactly what slim mode exists to avoid. The
     # per-call endpoint hydrates on demand.
@@ -392,7 +392,7 @@ def get_run_details(
     # `messages` duplicates content already present in each call's input/output
     # (the projector copies input.messages + output.messages verbatim), which
     # roughly doubles the response for agentic traces. Ship it only on opt-in
-    # (?include=messages — the CLI's `traces show --verbose` uses it); the
+    # (?include=messages, the CLI's `traces show --verbose` uses it); the
     # dashboard renders from input/output and never reads it.
     exclude = (
         None
@@ -415,7 +415,7 @@ def get_run_details(
             "slim_calls": True,
         }
         # The trace-level Preview tab falls back to the first call's input /
-        # last call's output when the run itself recorded none — give those
+        # last call's output when the run itself recorded none, so give those
         # two slots a bounded preview so the tab keeps working without the
         # full payloads. Two single-row lazy loads, capped in size.
         if calls:
@@ -433,7 +433,7 @@ def get_run_details(
         ).model_dump(by_alias=True, exclude=exclude)
 
     # Same three-valued status the run LIST derives (error/warning/success
-    # from call levels) — consumers like `apo traces show` read it, and the
+    # from call levels), which consumers like `apo traces show` read, as the
     # Run schema has no stored column to carry it.
     levels = {call.level for call in calls}
     response["run"]["status"] = (
@@ -443,7 +443,7 @@ def get_run_details(
     # Same capability semantics as the projection snapshot (issue #164 DX
     # ask): let a reader see which evidence categories this trace's
     # projection carries, so an `unsupported` assertion verdict can be told
-    # apart from a misbehaving producer. Skipped in slim mode — the messages
+    # apart from a misbehaving producer. Skipped in slim mode: the messages
     # capability would require loading every generation's output, which is
     # the work slim mode exists to avoid.
     if not effective_slim:
@@ -471,7 +471,7 @@ def get_run_details(
     return response
 
 
-# Preview budget for a slim call's first/last slots — large enough that the
+# Preview budget for a slim call's first/last slots, large enough that the
 # trace-level Preview tab stays readable, small enough that two of them never
 # matter next to the megabytes they stand in for.
 _SLIM_PREVIEW_CHARS = 8000
@@ -528,7 +528,7 @@ def _attach_slim_previews(
 ) -> None:
     """Give the trace Preview tab its two fallback slots (first call input,
     last call output) as bounded strings. The attribute access lazy-loads
-    those two rows' fat columns — a deliberate, bounded exception."""
+    those two rows' fat columns, a deliberate, bounded exception."""
     first_input = _slim_preview(first.input)
     if first_input is not None and payloads:
         payloads[0]["input"] = first_input
@@ -567,7 +567,7 @@ async def post_custom_metrics(
         try:
             metric_db = RunMetricDB(
                 run_id=run_id,
-                # Stamp the derived Project — the column default
+                # Stamp the derived Project, as the column default
                 # would silently file the metric under "default".
                 project=_run.project,
                 metric_name=metric_result.name,
@@ -609,7 +609,7 @@ def get_call_details(
     session: Session = Depends(get_session),
     _: None = Depends(require_api_key_scope("full")),
 ):
-    """Full payload for ONE call of a run — the on-demand companion of
+    """Full payload for ONE call of a run, the on-demand companion of
     ``GET /v1/runs/{run_id}?slim=true``. Returns the call's complete
     input/output/tool payloads (messages only with ``?include=messages``).
     404 when the call does not exist or belongs to another run/project."""

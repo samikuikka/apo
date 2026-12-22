@@ -134,7 +134,10 @@ def test_walk_stays_inside_repeated_label_filters(
             environment="default",
             run_metadata={
                 "trigger": {"source": "api"},
-                "labels": {"customer": {"id": "acme", "name": "Acme"}},
+                "labels": {
+                    "customer": {"id": "acme", "name": "Acme"},
+                    "team": {"id": "core", "name": "Core"},
+                },
             },
             status="completed",
             total_tasks=2,
@@ -157,10 +160,13 @@ def test_walk_stays_inside_repeated_label_filters(
         )
     session.commit()
 
-    listed = _assert_walk_matches_list(client, "label=customer:acme")
+    listed = _assert_walk_matches_list(client, "label=customer:acme&label=team:core")
 
     assert listed == ["prod-new", "prod-old"]
-    assert _adjacent(client, "unlabelled", "label=customer:acme") == ("prod-new", "prod-old")
+    assert _adjacent(client, "unlabelled", "label=customer:acme&label=team:core") == (
+        "prod-new",
+        "prod-old",
+    )
 
 
 def test_nonexistent_run_returns_404(client: TestClient):
