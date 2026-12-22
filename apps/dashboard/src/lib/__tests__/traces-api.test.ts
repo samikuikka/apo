@@ -252,7 +252,6 @@ describe("listTraces serving-host dimension (issue #307)", () => {
 
     const calledUrl = mockFetch.mock.calls[0][0] as string;
     expect(calledUrl).toContain("providers=fireworks");
-    // Absent on the wire → [] (render nothing, not "unknown").
     expect(result.data[0]?.providers).toEqual(["fireworks", "openrouter:nitro"]);
   });
 

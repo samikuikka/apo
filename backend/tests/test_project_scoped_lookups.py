@@ -3,7 +3,7 @@
 """Cross-tenant isolation tests for project-scoped lookups.
 
 Two Projects can share the same OTel trace/span id. Every read path must
-return only the scoped Project's data — never the other Project's row.
+return only the scoped Project's data, never the other Project's row.
 These tests seed the collision and assert each lookup helper and service
 function respects the Project boundary.
 """
@@ -129,7 +129,6 @@ def test_record_score_then_get_isolates_by_project(session: Session) -> None:
     assert len(alpha_scores) == 1
     assert alpha_scores[0].project == "alpha"
 
-    # Scoped read for beta returns nothing even though the trace id matches.
     beta_scores = get_scores_for_trace(session, "shared-trace", "beta")
     assert beta_scores == []
 
