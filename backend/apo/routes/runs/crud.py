@@ -22,6 +22,7 @@ from ...services.project_memberships import (
     list_readable_projects_from_request,
 )
 from ...services.projection_io import hydrate_calls_from_spans
+from ...services.reproject import reproject_trace
 from ...services.trace_repository import derive_capabilities
 from ...db_helpers import as_column, ensure_utc_datetime
 from ...models import (
@@ -226,11 +227,9 @@ def list_runs(
     )
 
 
-# The distinct-* endpoints power the dashboard's global filter dropdowns and
-# previously scanned every tenant's rows unscoped, leaking the full list of
-# project names, task ids, models, and metric names to any authenticated
-# caller. They now aggregate only over the caller's own projects (unscoped in
-# dev/open mode, where the membership system is inactive).
+# The distinct-* endpoints feed the dashboard's global filter dropdowns:
+# unscoped, they would leak the full list of every tenant's project names,
+# task ids, models, and metric names to any authenticated caller.
 
 
 @router.get("/distinct-projects")
@@ -415,9 +414,9 @@ def get_run_details(
             "slim_calls": True,
         }
         # The trace-level Preview tab falls back to the first call's input /
-        # last call's output when the run itself recorded none, so give those
-        # two slots a bounded preview so the tab keeps working without the
-        # full payloads. Two single-row lazy loads, capped in size.
+        # last call's output when the run itself recorded none; give those two
+        # slots a bounded preview so the tab keeps working without the full
+        # payloads. Two single-row lazy loads, capped in size.
         if calls:
             _attach_slim_previews(
                 cast("list[dict[str, object]]", response["calls"]), calls[0], calls[-1]
@@ -548,7 +547,7 @@ class PostCustomMetricsRequest(BaseModel):
 
 
 @router.post("/{run_id}/custom-metrics")
-async def post_custom_metrics(
+def post_custom_metrics(
     run_id: str,
     request: PostCustomMetricsRequest,
     http_request: Request,
@@ -767,14 +766,12 @@ def reproject_run(
     _ = enforce_project_role_from_request(
         http_request, session, project, minimum_role="member"
     )
-    from ...models.db import OtlpSpanDB as _OtlpSpanDB
-    from ...services.reproject import reproject_trace
 
     # Resolve the canonical span scoped by ``(trace_id, project)`` so two
     # projects sharing an OTel id each re-project their own trace.
     canonical = session.exec(
-        select(_OtlpSpanDB).where(
-            _OtlpSpanDB.trace_id == run_id, _OtlpSpanDB.project_id == project
+        select(OtlpSpanDB).where(
+            OtlpSpanDB.trace_id == run_id, OtlpSpanDB.project_id == project
         ).limit(1)
     ).first()
     if canonical is None:
