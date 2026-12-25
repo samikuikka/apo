@@ -106,7 +106,6 @@ def _build_filtered_run_ids(
 
 
 def _runs_of_scope(scope: RunScope, runs: Any) -> list[ColumnElement[bool]]:
-    """Predicates keeping the runs rows that belong to ``runs`` SELECT."""
     conditions: list[ColumnElement[bool]] = []
     if scope.project:
         conditions.append(RUN_PROJECT_COL == scope.project)
@@ -158,8 +157,8 @@ def _compute_model_facets(session: Session, runs: Any, scope: RunScope) -> list[
 def _compute_provider_facets(session: Session, runs: Any, scope: RunScope) -> list[FacetBucket]:
     """Serving-host facet over the labels the UI displays (issue #307).
 
-    The label is route-wins — the same projection as the runs list column
-    (``provider_labels``) — so every facet bucket is a value the user can
+    The label is route-wins, the same projection as the runs list column
+    (``provider_labels``), so every facet bucket is a value the user can
     see in the Host column. Listing raw provider values alongside would
     offer "fireworks" for a run whose cell shows "priority": picking it
     would look like a filter that does nothing.
@@ -352,7 +351,7 @@ def get_span_field_facets(
     """Span-derived facet buckets (services, operations) for the filter bar.
 
     Counts are per distinct trace within the project + window (the spans'
-    start_time clock — the run list filters on runs.created_at, so counts
+    start_time clock; the run list filters on runs.created_at, so counts
     can differ slightly at window edges). A default 7-day window guards
     the page-load scan; ``window=all`` opts out explicitly.
     """

@@ -553,6 +553,14 @@ class TestBulkExportRoute:
         )
         assert resp.status_code == 422
 
+    def test_rejects_unknown_format(self, client):
+        resp = client.post(
+            "/v1/runs/bulk-export",
+            params={"project": "p"},
+            json={"run_ids": ["r1"], "format": "yaml"},
+        )
+        assert resp.status_code == 422
+
     def test_json_export_streams_raw_download(self, session: Session, client):
         import json as jsonlib
 

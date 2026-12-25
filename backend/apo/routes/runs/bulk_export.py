@@ -22,7 +22,7 @@ import csv
 import json
 from collections.abc import Iterator
 from io import BytesIO, TextIOWrapper
-from typing import cast
+from typing import Literal, cast
 
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -68,7 +68,7 @@ _OVER_BUDGET_GUIDANCE = "narrow the selection and export in smaller batches"
 
 class BulkExportRequest(BaseModel):
     run_ids: list[str] = Field(min_length=1, max_length=MAX_EXPORT_RUN_IDS)
-    format: str = "json"
+    format: Literal["json", "csv"] = "json"
 
 
 def export_runs(

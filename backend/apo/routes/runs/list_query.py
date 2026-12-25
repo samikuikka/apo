@@ -22,7 +22,9 @@ from sqlmodel import Session, col, func, or_, select
 
 from ...db_helpers import as_column
 from ...models import LoggedCallDB, RunDB, RunMetricDB, RunMetric, RunSummary
+from ...models.db import AgentTaskBatchRunDB, AgentTaskRunDB
 from ...services.filters import apply_date_range, apply_numeric_range, apply_tag_filters
+from ...services.run_labels import batch_scope_conditions
 from ...models.columns import (
     LOGGED_CALL_PROJECT_COL,
     LOGGED_CALL_PROVIDER_COL,
@@ -88,7 +90,6 @@ class RunListFilters:
     providers: list[str] = field(default_factory=list)
     tags: str | None = None
     search: str | None = None
-    # Span-derived search
     service: str | None = None
     operation: str | None = None
     span_text: str | None = None
@@ -243,9 +244,6 @@ def _apply_attribute_filters(
         # is project-correlated because trace ids may collide across projects
         # (surrogate-PK design): without the correlation, another project's
         # labelled copy of a trace would satisfy this one's label filter.
-        from ...models.db import AgentTaskBatchRunDB, AgentTaskRunDB
-        from ...services.run_labels import batch_scope_conditions
-
         matching = (
             select(AgentTaskRunDB.trace_run_id)
             .join(
