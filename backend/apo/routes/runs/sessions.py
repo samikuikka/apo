@@ -60,7 +60,7 @@ def list_sessions(
 
     # Count the groups the page query will actually produce. COUNT(DISTINCT
     # session_id) skips NULL, so runs with no session (reported as the "(none)"
-    # group below) went uncounted — one row of data alongside total_count=0.
+    # group below) went uncounted, one row of data alongside total_count=0.
     count_row = session.execute(
         text(
             f"SELECT COUNT(*) FROM (SELECT r.session_id FROM runs r {where} GROUP BY r.session_id)"

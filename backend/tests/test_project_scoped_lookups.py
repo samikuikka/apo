@@ -71,7 +71,6 @@ def _make_call(
 
 
 def test_select_run_returns_only_the_scoped_project(session: Session) -> None:
-    """select_run must not resolve another project's row for the same trace id."""
     session.add(_make_run("alpha"))
     session.add(_make_run("beta"))
     session.commit()
@@ -84,7 +83,6 @@ def test_select_run_returns_only_the_scoped_project(session: Session) -> None:
 
 
 def test_select_call_returns_only_the_scoped_project(session: Session) -> None:
-    """select_call must not resolve another project's row for the same span id."""
     session.add(_make_call("alpha"))
     session.add(_make_call("beta"))
     session.commit()
@@ -96,7 +94,6 @@ def test_select_call_returns_only_the_scoped_project(session: Session) -> None:
 
 
 def test_aggregate_metrics_isolate_by_project(session: Session) -> None:
-    """Aggregate computation sums only the scoped project's calls."""
     session.add(_make_run("alpha"))
     session.add(_make_run("beta"))
     session.add(_make_call("alpha", cost=0.10))
@@ -113,7 +110,6 @@ def test_aggregate_metrics_isolate_by_project(session: Session) -> None:
 
 
 def test_record_score_then_get_isolates_by_project(session: Session) -> None:
-    """A score recorded under one project must not be returned for another."""
     session.add(_make_run("alpha"))
     session.commit()
 
@@ -134,7 +130,6 @@ def test_record_score_then_get_isolates_by_project(session: Session) -> None:
 
 
 def test_select_run_metric_respects_project_scope(session: Session) -> None:
-    """The idempotency lookup for scores must be project-scoped."""
     session.add(_make_run("alpha"))
     session.commit()
 
@@ -153,7 +148,6 @@ def test_select_run_metric_respects_project_scope(session: Session) -> None:
 
 
 def test_adjacent_runs_stay_within_project(session: Session) -> None:
-    """Navigation must not cross project boundaries for shared trace ids."""
     now = datetime(2026, 7, 13, tzinfo=timezone.utc)
     # Alpha's r2 sits between r1 and r3. Beta shares the r2 id and adds rows
     # that would be r2's direct neighbours if the lookup dropped the scope.

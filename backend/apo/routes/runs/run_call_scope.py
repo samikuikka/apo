@@ -63,7 +63,6 @@ class RunStatusConditions:
 
 
 def scope_runs(statement: Any, scope: RunScope) -> Any:
-    """Restrict a statement over ``runs`` to the scope's projects."""
     if scope.project:
         return statement.where(RUN_PROJECT_COL == scope.project)
     if scope.allowed_projects is not None:
