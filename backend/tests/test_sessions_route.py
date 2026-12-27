@@ -85,7 +85,7 @@ def test_scopes_to_the_requested_project(session: Session):
 
 def test_counts_runs_with_no_session_id(session: Session):
     """Runs without a session are reported as the "(none)" group, so they have to
-    be counted too — COUNT(DISTINCT session_id) skipped them."""
+    be counted too: COUNT(DISTINCT session_id) skipped them."""
     now = datetime.now(timezone.utc)
     _run(session, "r1", None, now)
     _run(session, "r2", None, now - timedelta(minutes=1))
@@ -102,7 +102,7 @@ def test_counts_runs_with_no_session_id(session: Session):
 
 def test_calls_subquery_is_project_scoped_in_the_query_plan(session: Session):
     """G4 (issue #230): the logged_calls aggregation subquery must carry the
-    project predicate so SQLite drives it off the project index — without
+    project predicate so SQLite drives it off the project index; without
     it, every sessions page view scans the whole installation's calls."""
     from sqlalchemy import event
 
@@ -127,7 +127,7 @@ def test_calls_subquery_is_project_scoped_in_the_query_plan(session: Session):
     statement, bound_params = captured[0]
 
     # The statement arrives dialect-compiled (qmark placeholders) with its
-    # parameter sequence — replay both verbatim under EXPLAIN.
+    # parameter sequence; replay both verbatim under EXPLAIN.
     params_arg = (
         bound_params
         if isinstance(bound_params, dict)
@@ -140,8 +140,53 @@ def test_calls_subquery_is_project_scoped_in_the_query_plan(session: Session):
     plan_text = " | ".join(str(row[3]) for row in plan)
 
     assert "SCAN logged_calls" not in plan_text, (
-        f"logged_calls subquery is not project-scoped — full scan per view: {plan_text}"
+        f"logged_calls subquery is not project-scoped, full scan per view: {plan_text}"
     )
     # The subquery must actually filter by project inside, not outside
-    # (placeholder style is dialect-compiled — assert the bare predicate).
+    # (placeholder style is dialect-compiled; assert the bare predicate).
     assert "logged_calls l WHERE l.project" in statement
+
+
+def test_costs_match_the_runs_own_project_for_shared_trace_ids(session: Session):
+    """Trace ids collide across projects (a demo copy shares its ids), so the
+    calls rollup must pair (run_id, project) like every other runs query."""
+    now = datetime.now(timezone.utc)
+    session.add(RunDB(id="shared", project="p1", session_id="s1", created_at=now))
+    session.add(RunDB(id="shared", project="p2", session_id="s2", created_at=now))
+    session.add(
+        LoggedCallDB(
+            id="c1",
+            project="p1",
+            run_id="shared",
+            task_id="",
+            created_at=now,
+            model="m",
+            cost=100,
+            total_tokens=10,
+            input={},
+            messages=[],
+            output={},
+        )
+    )
+    session.add(
+        LoggedCallDB(
+            id="c2",
+            project="p2",
+            run_id="shared",
+            task_id="",
+            created_at=now,
+            model="m",
+            cost=50,
+            total_tokens=5,
+            input={},
+            messages=[],
+            output={},
+        )
+    )
+    session.commit()
+
+    result = list_sessions(_REQ, project=None, page=0, page_size=20, session=session)
+
+    by_session = {row.session_id: row for row in result.data}
+    assert by_session["s1"].total_cost == 100
+    assert by_session["s2"].total_cost == 50

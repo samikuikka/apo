@@ -73,6 +73,9 @@ def list_sessions(
     # subquery so the outer COUNT(*) still counts traces rather than calls; the
     # subquery carries the same project predicates so SQLite drives it off the
     # logged_calls project index rather than scanning every tenant's calls.
+    # Trace ids collide across projects, so the rollup is keyed on
+    # (run_id, project): a run_id-only join would merge another project's
+    # copy of the trace into every session that shows it.
     offset = page * page_size
     rows = session.execute(
         text(
@@ -84,9 +87,10 @@ def list_sessions(
             "COALESCE(SUM(c.run_tokens), 0) as total_tokens "
             "FROM runs r "
             "LEFT JOIN ("
-            "  SELECT run_id, SUM(cost) as run_cost, SUM(total_tokens) as run_tokens"
-            f"  FROM logged_calls l {call_where} GROUP BY run_id"
-            ") c ON c.run_id = r.id "
+            "  SELECT run_id, project, SUM(cost) as run_cost,"
+            " SUM(total_tokens) as run_tokens"
+            f"  FROM logged_calls l {call_where} GROUP BY run_id, l.project"
+            ") c ON c.run_id = r.id AND c.project = r.project "
             f"{where} "
             "GROUP BY r.session_id "
             "ORDER BY MAX(r.created_at) DESC "
