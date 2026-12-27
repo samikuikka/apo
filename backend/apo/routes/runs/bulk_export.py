@@ -75,7 +75,7 @@ def export_runs(
     session: Session,
     run_ids: list[str],
     project: str,
-    fmt: str,
+    fmt: Literal["json", "csv"],
 ) -> Response:
     if not run_ids:
         return Response(

@@ -10,6 +10,8 @@ large project, and (because the old aggregates filtered by run id with no
 project predicate) counted another project's copy of a shared trace id.
 """
 
+import re
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -38,6 +40,7 @@ from ...services.project_memberships import (
     enforce_project_read_from_request,
     list_readable_projects_from_request,
 )
+from ...services.trace_search import span_field_facets
 from .run_call_scope import (
     RunScope,
     calls_of_runs,
@@ -355,12 +358,6 @@ def get_span_field_facets(
     can differ slightly at window edges). A default 7-day window guards
     the page-load scan; ``window=all`` opts out explicitly.
     """
-    from datetime import datetime, timedelta, timezone
-    import re as _re
-
-    from ...services.trace_search import span_field_facets
-
-    # Same tenancy scoping as every other trace read.
     _ = enforce_project_read_from_request(http_request, session, project)
 
     after: datetime | None = None
@@ -378,7 +375,7 @@ def get_span_field_facets(
             before = parsed
 
     if after is None and before is None:
-        match = _re.fullmatch(r"(\d+)d", window)
+        match = re.fullmatch(r"(\d+)d", window)
         if window == "all":
             pass
         elif match:
