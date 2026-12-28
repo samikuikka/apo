@@ -94,7 +94,7 @@ def test_counts_runs_with_no_session_id(session: Session):
 
     result = list_sessions(_REQ, project="p", page=0, page_size=20, session=session)
 
-    assert result.total_count == 2  # the "(none)" group + "s1"
+    assert result.total_count == 2
     assert result.total_pages == 1
     assert sorted(row.session_id for row in result.data) == ["(none)", "s1"]
     assert next(r.trace_count for r in result.data if r.session_id == "(none)") == 2
