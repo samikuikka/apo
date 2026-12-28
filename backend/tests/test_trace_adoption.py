@@ -20,11 +20,13 @@ from apo.models.db import AgentTaskBatchRunDB, AgentTaskRunDB, OtlpSpanDB
 from apo.services.retention import adopt_orphan_traces_for_terminal_task_runs
 
 
-def _seed_terminal_run(session: Session, run_id: str, *, completed: bool = True) -> None:
+def _seed_terminal_run(
+    session: Session, run_id: str, *, completed: bool = True, project: str = "p1"
+) -> None:
     old = datetime.now(timezone.utc) - timedelta(days=2)
     batch = AgentTaskBatchRunDB(
         id=f"batch-{run_id}",
-        project="p1",
+        project=project,
         status="completed",
         selection_type="all",
         created_at=old,
@@ -82,7 +84,7 @@ def teardown_module() -> None:
         session.commit()
 
 
-def test_adopts_trace_for_terminal_run(session=None) -> None:
+def test_adopts_trace_for_terminal_run() -> None:
     with Session(engine) as s:
         _seed_terminal_run(s, "run-adopt-1")
         _seed_root_span(s, "trace-adopt-1", "run-adopt-1")
@@ -136,3 +138,25 @@ def test_adopted_trace_is_not_re_adopted() -> None:
         assert adopt_orphan_traces_for_terminal_task_runs(s) == 1
         # Idempotent: the run now owns its trace; a second pass is a no-op.
         assert adopt_orphan_traces_for_terminal_task_runs(s) == 0
+
+
+def test_adopts_when_another_project_owns_the_same_trace_id() -> None:
+    """Trace ids collide across projects (a demo copy shares its ids), so a
+    second project's claim on the same id must not block this adoption."""
+    with Session(engine) as s:
+        _seed_terminal_run(s, "run-adopt-6")
+        _seed_root_span(s, "trace-adopt-6", "run-adopt-6")
+        # p2's copy of the demo already claimed its own trace with this id.
+        _seed_terminal_run(s, "run-adopt-7", project="p2")
+        other = s.get(AgentTaskRunDB, "run-adopt-7")
+        assert other is not None
+        other.trace_run_id = "trace-adopt-6"
+        s.add(other)
+        s.commit()
+
+        adopted = adopt_orphan_traces_for_terminal_task_runs(s)
+
+        assert adopted == 1
+        fresh = s.get(AgentTaskRunDB, "run-adopt-6")
+        assert fresh is not None
+        assert fresh.trace_run_id == "trace-adopt-6"

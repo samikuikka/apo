@@ -202,9 +202,10 @@ def adopt_orphan_traces_for_terminal_task_runs(session: Session) -> int:
     This pass is the control-plane half of that contract: for a terminal run
     (``completed_at`` set) with no trace, find an ingested ``apo.task.run``
     root span whose ``apo.task.run.id`` attribute names exactly this run and
-    whose trace no other run owns, and claim it — newest first when retries
-    produced several. The attribute only identifies the candidate; the
-    project check and the one-trace invariant still gate the claim.
+    whose trace no other run of the same project owns, and claim it — newest
+    first when retries produced several. The attribute only identifies the
+    candidate; the project check and the one-trace invariant still gate the
+    claim.
 
     Matching runs in Python (not SQL JSON predicates) keeps the pass working
     on both SQLite and Postgres — the only supported JSON access in raw SQL
@@ -237,9 +238,19 @@ def adopt_orphan_traces_for_terminal_task_runs(session: Session) -> int:
         batch = session.get(AgentTaskBatchRunDB, run.batch_run_id)
         if batch is None or batch.project != span.project_id:
             continue
+        # Trace ids collide across projects (a demo copy shares its ids), so
+        # "owned" means owned in this span's project: another project's claim
+        # on the same id must not block this one.
         owner = session.exec(
-            select(AgentTaskRunDB).where(
-                as_column(AgentTaskRunDB.trace_run_id) == span.trace_id
+            select(AgentTaskRunDB)
+            .join(
+                AgentTaskBatchRunDB,
+                as_column(AgentTaskBatchRunDB.id)
+                == as_column(AgentTaskRunDB.batch_run_id),
+            )
+            .where(
+                as_column(AgentTaskRunDB.trace_run_id) == span.trace_id,
+                as_column(AgentTaskBatchRunDB.project) == span.project_id,
             )
         ).first()
         if owner is not None:
