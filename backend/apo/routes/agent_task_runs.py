@@ -330,7 +330,13 @@ def _checks_with_judge_span_links(
     """
     checks = projected_check_report(session, task_run)
     if checks:
-        annotate_judge_span_ids(session, [task_run], {task_run.id: checks})
+        # The Batch is in the identity map here, so resolving the run's
+        # project for the judge-span join costs no extra query.
+        batch = session.get(AgentTaskBatchRunDB, task_run.batch_run_id)
+        if batch is not None:
+            annotate_judge_span_ids(
+                session, batch.project, [task_run], {task_run.id: checks}
+            )
     return checks
 
 

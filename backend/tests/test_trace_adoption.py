@@ -146,7 +146,6 @@ def test_adopts_when_another_project_owns_the_same_trace_id() -> None:
     with Session(engine) as s:
         _seed_terminal_run(s, "run-adopt-6")
         _seed_root_span(s, "trace-adopt-6", "run-adopt-6")
-        # p2's copy of the demo already claimed its own trace with this id.
         _seed_terminal_run(s, "run-adopt-7", project="p2")
         other = s.get(AgentTaskRunDB, "run-adopt-7")
         assert other is not None

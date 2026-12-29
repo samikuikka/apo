@@ -4,7 +4,7 @@ Judge work is emitted as spans under the run's trace: ``judge:<check id>``
 for single-shot calls, ``t.agent:<check id>`` for agentic sessions. Runs
 recorded since the SDK stamps ``span_id`` onto the judge metadata carry the
 exact link already; runs recorded before that get one here via a bounded
-join — the run's own trace, matched on step name. Ambiguous names (two
+join: the run's own trace, matched on step name. Ambiguous names (two
 ``judge:judge`` spans in one run, e.g. two unlabeled criteria in one check)
 stay unlinked rather than guessed: a link that lands on the wrong judgment
 is worse than no link.
@@ -24,15 +24,20 @@ JUDGE_STEP_PREFIXES = ("judge:", "t.agent:")
 
 def annotate_judge_span_ids(
     session: Session,
+    project: str,
     runs: Sequence[AgentTaskRunDB],
     checks_by_run: Mapping[str, list[dict[str, object]] | None],
 ) -> None:
     """Stamp ``judge.span_id`` onto the checks of the given runs, in place.
 
+    ``project`` is the runs' own project (their Batch's): trace ids collide
+    across projects, so the join must read judge spans of that project only,
+    or another project's copy of the trace would answer it.
+
     One bounded query covers all runs regardless of comparison size. Judge
     metadata that already carries a ``span_id`` recorded at emission keeps it
-    (it is exact) — unless the span is absent from the trace, in which case
-    the stale id is dropped so the UI never links into a missing observation.
+    (it is exact); if the span is absent from the trace the stale id is
+    dropped, so the UI never links into a missing observation.
     """
     trace_run_ids = [
         run.trace_run_id
@@ -42,7 +47,7 @@ def annotate_judge_span_ids(
     if not trace_run_ids:
         return
 
-    spans_by_trace = _judge_spans_by_trace(session, trace_run_ids)
+    spans_by_trace = _judge_spans_by_trace(session, project, trace_run_ids)
     for run in runs:
         checks = checks_by_run.get(run.id)
         if not checks or not run.trace_run_id:
@@ -52,16 +57,18 @@ def annotate_judge_span_ids(
 
 def _judge_spans_by_trace(
     session: Session,
+    project: str,
     trace_run_ids: Sequence[str],
 ) -> dict[str, dict[str, list[str]]]:
     """Judge-span call ids per trace run, keyed by step name.
 
-    Only the id and step name are selected — the join needs no span bodies,
+    Only the id and step name are selected: the join needs no span bodies,
     so the response stays summary-sized even on traces with many judgments.
     """
     rows = session.exec(
         select(LoggedCallDB.run_id, LoggedCallDB.step_name, LoggedCallDB.id).where(
             col(LoggedCallDB.run_id).in_(trace_run_ids),
+            col(LoggedCallDB.project) == project,
             or_(
                 col(LoggedCallDB.step_name).like("judge:%"),
                 col(LoggedCallDB.step_name).like("t.agent:%"),
