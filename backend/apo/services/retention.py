@@ -51,8 +51,19 @@ from fastapi import HTTPException
 
 from ..db import DATA_DIR, SQLITE_FILE_NAME, engine, is_sqlite
 from ..db_helpers import as_column, table_exists
-from ..models.db import AgentTaskDeliverableDB, MaintenanceStateDB, OtlpSpanDB
-from .artifact_stores.registry import artifact_limits, get_store
+from ..models.db import (
+    AgentTaskBatchRunDB,
+    AgentTaskDeliverableDB,
+    AgentTaskRunDB,
+    MaintenanceStateDB,
+    OtlpSpanDB,
+)
+from .artifact_stores.registry import (
+    artifact_limits,
+    default_artifact_dir,
+    get_store,
+)
+from .trace_ownership import claim_trace_in_session, mark_persisted
 
 logger = logging.getLogger(__name__)
 
@@ -191,7 +202,7 @@ def adopt_orphan_traces_for_terminal_task_runs(session: Session) -> int:
     """Link surviving traces to terminal Task Runs that never claimed one.
 
     A cancelled or failed run's final trace flush often arrives AFTER the
-    failure submission finalized the run row — a local span-buffering
+    failure submission finalized the run row: a local span-buffering
     collector may deliver seconds or hours later (backend outage), and the
     collector forwards with a project API key, which by design cannot claim
     a task run at ingest (telemetry attributes are never authorization).
@@ -202,13 +213,13 @@ def adopt_orphan_traces_for_terminal_task_runs(session: Session) -> int:
     This pass is the control-plane half of that contract: for a terminal run
     (``completed_at`` set) with no trace, find an ingested ``apo.task.run``
     root span whose ``apo.task.run.id`` attribute names exactly this run and
-    whose trace no other run of the same project owns, and claim it — newest
+    whose trace no other run of the same project owns, and claim it, newest
     first when retries produced several. The attribute only identifies the
     candidate; the project check and the one-trace invariant still gate the
     claim.
 
     Matching runs in Python (not SQL JSON predicates) keeps the pass working
-    on both SQLite and Postgres — the only supported JSON access in raw SQL
+    on both SQLite and Postgres: the only supported JSON access in raw SQL
     is dialect-specific.
     """
     if not table_exists(session, "otlp_spans"):
@@ -223,9 +234,6 @@ def adopt_orphan_traces_for_terminal_task_runs(session: Session) -> int:
     ).all()
     if not roots:
         return 0
-
-    from ..models.db import AgentTaskBatchRunDB, AgentTaskRunDB
-    from .trace_ownership import claim_trace_in_session, mark_persisted
 
     adopted = 0
     for span in roots:
@@ -1108,8 +1116,6 @@ async def reap_unreferenced_artifact_objects(session: Session) -> int:
     commit. Staging ``*.part`` files are never touched (owned by
     ``cleanup_expired_artifact_uploads``). S3-hosted objects are not walked.
     """
-    from .artifact_stores.registry import default_artifact_dir
-
     objects_dir = default_artifact_dir() / "objects"
     if not objects_dir.is_dir():
         return 0
@@ -1235,8 +1241,6 @@ def vacuum_sqlite() -> dict[str, object]:
     result["reclaimable_bytes"] = reclaimable
     if reclaimable < vacuum_min_free_bytes():
         return result
-
-    import sqlite3
 
     # The engine URL is the source of truth for the file location (tests
     # and custom deployments point DATABASE_URL elsewhere); None means an

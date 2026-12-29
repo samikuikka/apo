@@ -199,7 +199,9 @@ def load_task_run_details(
         )
         for run in run_by_id.values()
     }
-    annotate_judge_span_ids(session, list(run_by_id.values()), effective_checks)
+    annotate_judge_span_ids(
+        session, project_id, list(run_by_id.values()), effective_checks
+    )
     return [
         _to_detail(
             session,

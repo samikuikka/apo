@@ -5,7 +5,8 @@
 ``annotate_judge_span_ids`` stamps ``judge.span_id`` onto a run's checks so
 the UI can link a check straight into the judge's span in the trace view.
 New runs carry the exact id from emission; older runs get an unambiguous
-step-name join against their own trace.
+step-name join against their own trace, read in the run's own project
+(trace ids collide across projects).
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ def session() -> Session:  # pyright: ignore[reportInvalidTypeForm]
 
 def _make_project(session: Session) -> None:
     session.add(ProjectDB(id="p1", name="p1"))
+    session.add(ProjectDB(id="p2", name="p2"))
 
 
 def _make_run(session: Session, run_id: str, trace_run_id: str | None) -> AgentTaskRunDB:
@@ -56,13 +58,13 @@ def _make_run(session: Session, run_id: str, trace_run_id: str | None) -> AgentT
 
 
 def _make_span(
-    session: Session, run_id: str, span_id: str, step_name: str
+    session: Session, run_id: str, span_id: str, step_name: str, *, project: str = "p1"
 ) -> None:
     session.add(
         LoggedCallDB(
             id=span_id,
             run_id=run_id,
-            project="p1",
+            project=project,
             task_id="task-1",
             model="m",
             created_at=datetime(2026, 9, 28, tzinfo=timezone.utc),
@@ -97,7 +99,7 @@ def test_unique_step_name_joins_for_runs_without_emission_id(session: Session) -
         "run-1": _checks("figures-supported", "summary-reads-well"),
     }
 
-    annotate_judge_span_ids(session, [run], checks)
+    annotate_judge_span_ids(session, "p1", [run], checks)
 
     agent_judge = checks["run-1"][0]["judge"]
     assert isinstance(agent_judge, dict)
@@ -123,7 +125,7 @@ def test_ambiguous_name_stays_unlinked(session: Session) -> None:
     _make_span(session, "trace-1", "span-b", "judge:judge")
     checks = {"run-1": _checks("judge")}
 
-    annotate_judge_span_ids(session, [run], checks)
+    annotate_judge_span_ids(session, "p1", [run], checks)
 
     judge = checks["run-1"][0]["judge"]
     assert isinstance(judge, dict)
@@ -153,7 +155,7 @@ def test_emission_span_id_kept_and_stale_id_dropped(session: Session) -> None:
         ],
     }
 
-    annotate_judge_span_ids(session, [run], checks)
+    annotate_judge_span_ids(session, "p1", [run], checks)
 
     kept = checks["run-1"][0]["judge"]
     assert isinstance(kept, dict)
@@ -168,7 +170,7 @@ def test_run_without_trace_is_untouched(session: Session) -> None:
     run = _make_run(session, "run-1", None)
     checks = {"run-1": _checks("some-check")}
 
-    annotate_judge_span_ids(session, [run], checks)
+    annotate_judge_span_ids(session, "p1", [run], checks)
 
     judge = checks["run-1"][0]["judge"]
     assert isinstance(judge, dict)
@@ -193,7 +195,41 @@ def test_stale_span_id_dropped_when_trace_has_no_judge_spans(session: Session) -
         ],
     }
 
-    annotate_judge_span_ids(session, [run], checks)
+    annotate_judge_span_ids(session, "p1", [run], checks)
+
+    judge = checks["run-1"][0]["judge"]
+    assert isinstance(judge, dict)
+    assert "span_id" not in judge
+
+
+def test_links_to_the_runs_own_project_when_trace_ids_collide(session: Session) -> None:
+    # A demo copy shares the trace id: both projects carry a judge:quality
+    # span on it. Read in the run's own project, the join is unambiguous
+    # again; unscoped, two candidates would leave the check unlinked.
+    _make_project(session)
+    run = _make_run(session, "run-1", "trace-1")
+    _make_span(session, "trace-1", "span-p1", "judge:quality")
+    _make_span(session, "trace-1", "span-p2", "judge:quality", project="p2")
+    checks = {"run-1": _checks("quality")}
+
+    annotate_judge_span_ids(session, "p1", [run], checks)
+
+    judge = checks["run-1"][0]["judge"]
+    assert isinstance(judge, dict)
+    assert judge["span_id"] == "span-p1"
+
+
+def test_no_fallback_span_from_another_projects_copy(session: Session) -> None:
+    # This project's copy of the trace lost its judge span (expired), the
+    # other project's copy still has one. Unscoped, the fallback would
+    # stamp the other project's span id onto this project's check report,
+    # deep-linking into another tenant's observation.
+    _make_project(session)
+    run = _make_run(session, "run-1", "trace-1")
+    _make_span(session, "trace-1", "span-p2", "judge:quality", project="p2")
+    checks = {"run-1": _checks("quality")}
+
+    annotate_judge_span_ids(session, "p1", [run], checks)
 
     judge = checks["run-1"][0]["judge"]
     assert isinstance(judge, dict)
