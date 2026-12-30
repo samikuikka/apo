@@ -1258,7 +1258,6 @@ def vacuum_sqlite() -> dict[str, object]:
             cursor = raw.execute(statement)
             rows = cursor.fetchall()
             cursor.close()
-            # PRAGMAs return ints (page_count / max_page_count).
             return int(cast("int", rows[0][0])) if rows else 0
 
         def _run(statement: str) -> None:

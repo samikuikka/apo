@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 from collections.abc import Generator
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -32,9 +33,11 @@ from apo.models.db import (
     AgentTaskScheduleOccurrenceDB,
     AgentTaskTestResultCorrectionDB,
     LoggedCallDB,
+    ProjectDB,
     ProjectTaskInventoryDB,
     ProjectTaskSourceDB,
     RunDB,
+    RunMetricDB,
     TaskViewDB,
 )
 from apo.services.demo_fixture import (
@@ -357,6 +360,75 @@ class TestReconcileSemantics:
         run = session.get(AgentTaskRunDB, "demo-run-001")
         assert run is not None
         assert run.status == "failed"
+
+    def test_reload_keeps_another_projects_copy_of_the_demo_trace_ids(
+        self, session: Session
+    ) -> None:
+        # Capture merges rows into the fixture with verbatim ids, so a
+        # capture project can hold the demo's trace ids. A reload must
+        # replace the demo project's rows only, never the copy's.
+        shared = session.exec(
+            select(RunDB.id).where(RunDB.project == DEMO_PROJECT_ID)
+        ).first()
+        assert shared is not None
+        session.add(ProjectDB(id="capture-copy", name="capture-copy"))
+        session.add(RunDB(id=shared, project="capture-copy"))
+        session.add(
+            LoggedCallDB(
+                id="copy-call-1",
+                run_id=shared,
+                project="capture-copy",
+                task_id="task-1",
+                model="m",
+                created_at=datetime(2026, 12, 30, tzinfo=timezone.utc),
+                input={},
+                messages=[],
+                output={},
+            )
+        )
+        session.add(
+            RunMetricDB(
+                run_id=shared,
+                project="capture-copy",
+                metric_name="total_cost",
+                metric_type="aggregate",
+            )
+        )
+        source = session.exec(
+            select(ProjectTaskSourceDB).where(
+                ProjectTaskSourceDB.project == DEMO_PROJECT_ID
+            )
+        ).first()
+        assert source is not None
+        source.catalog_digest = "stale"
+        session.add(source)
+        session.commit()
+
+        assert _load(session) is True
+
+        # The copy survives all three trace-keyed tables...
+        assert (
+            session.exec(
+                select(RunDB).where(
+                    RunDB.id == shared, RunDB.project == "capture-copy"
+                )
+            ).first()
+            is not None
+        )
+        assert (
+            session.exec(
+                select(LoggedCallDB).where(LoggedCallDB.project == "capture-copy")
+            ).first()
+            is not None
+        )
+        assert (
+            session.exec(
+                select(RunMetricDB).where(RunMetricDB.project == "capture-copy")
+            ).first()
+            is not None
+        )
+        # ...while the demo project's own rows were replaced wholesale.
+        assert session.get(AgentTaskRunDB, "demo-run-001") is not None
 
     def test_malformed_fixture_fails_hard(self, session: Session, tmp_path: Path) -> None:
         bad = tmp_path / "bad.json"
