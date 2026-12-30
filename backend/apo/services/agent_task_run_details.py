@@ -179,8 +179,6 @@ def load_task_run_details(
     definitions = _load_definitions(session, runs)
     check_reports = load_check_reports(session, runs)
 
-    # One bulk corrections query for all runs, then in-memory
-    # overlay per run — no N+1.
     corrections_by_run = load_corrections(session, unique_ids)
     labels = resolve_actor_labels(
         session,
@@ -188,8 +186,6 @@ def load_task_run_details(
     )
 
     derived = derive_deliverables_json_for_runs(session, list(run_by_id.values()))
-    # Effective checks per run first, then one bounded judge-span query for
-    # all of them (issue #288) — the annotation mutates the checks in place.
     effective_checks = {
         run.id: effective_check_report(
             check_reports.get(run.id) or [],
@@ -199,6 +195,7 @@ def load_task_run_details(
         )
         for run in run_by_id.values()
     }
+    # The annotation mutates the checks in place; nothing is returned.
     annotate_judge_span_ids(
         session, project_id, list(run_by_id.values()), effective_checks
     )

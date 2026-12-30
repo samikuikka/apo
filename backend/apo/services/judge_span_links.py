@@ -101,9 +101,7 @@ def _annotate_run_checks(
         judges = _judge_metadata_objects(check)
         if not judges:
             continue
-        # Fallback join for runs recorded before the SDK stamped span_id:
-        # the check's judge spans, found by prefixed step name. Link only
-        # when exactly one candidate exists across both prefixes.
+        # Fallback join for runs recorded before the SDK stamped span_id.
         candidates = [
             *(spans_by_name.get(f"judge:{check_id}", [])),
             *(spans_by_name.get(f"t.agent:{check_id}", [])),

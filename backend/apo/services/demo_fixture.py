@@ -685,21 +685,24 @@ def _clear_demo_data(session: Session) -> None:
         col(AgentTaskScheduleDB.project) == DEMO_PROJECT_ID,
     )
 
-    demo_run_ids = list(
-        session.exec(
-            select(RunDB.id).where(RunDB.project == DEMO_PROJECT_ID)
-        ).all()
+    # Trace-keyed tables pair on project: capture merges rows into the
+    # fixture with verbatim ids, so a scratch capture project shares the
+    # demo's trace ids and an id-only delete would eat its rows here.
+    _delete_where(
+        session,
+        RunMetricDB,
+        col(RunMetricDB.project) == DEMO_PROJECT_ID,
     )
-    if demo_run_ids:
-        _ = session.exec(
-            delete(RunMetricDB).where(col(RunMetricDB.run_id).in_(demo_run_ids))
-        )
-        _ = session.exec(
-            delete(LoggedCallDB).where(col(LoggedCallDB.run_id).in_(demo_run_ids))
-        )
-        _ = session.exec(
-            delete(RunDB).where(col(RunDB.id).in_(demo_run_ids))
-        )
+    _delete_where(
+        session,
+        LoggedCallDB,
+        col(LoggedCallDB.project) == DEMO_PROJECT_ID,
+    )
+    _delete_where(
+        session,
+        RunDB,
+        col(RunDB.project) == DEMO_PROJECT_ID,
+    )
 
     _ = session.exec(
         delete(OtlpSpanDB).where(col(OtlpSpanDB.project_id) == DEMO_PROJECT_ID)
