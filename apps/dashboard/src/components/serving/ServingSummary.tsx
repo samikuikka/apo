@@ -1,12 +1,10 @@
 "use client";
 
-import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import {
   costCoverageLabel,
   formatRateSummary,
-  scopeLabel,
   servingCompactLabel,
   servingIdentityLabel,
   type ServingGroup,
@@ -115,7 +113,7 @@ function FullSummary({
 
       {/* Fixed layout: sizing the figures leaves the rest to the serving name, and the minimum keeps that rest
           readable in a narrow panel, which scrolls instead. */}
-      <Table density="compact" className="min-w-[760px]">
+      <Table density="compact" className="min-w-[600px]">
         <TableHeader>
           <TableRow className="border-border hover:bg-transparent">
             <TableHead>Serving</TableHead>
@@ -123,7 +121,6 @@ function FullSummary({
             <TableHead className="w-16 text-right">Errors</TableHead>
             <TableHead className="w-32 text-right">Whole-Call</TableHead>
             <TableHead className="w-32 text-right">Streaming</TableHead>
-            <TableHead className="w-40">Scopes</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -192,21 +189,6 @@ function GroupRow({
       </TableCell>
       <TableCell className="text-right font-mono text-[12px] tabular-nums text-muted-foreground">
         {formatRateSummary(group.streaming_rate)}
-      </TableCell>
-      <TableCell>
-        <span className="flex flex-wrap gap-1">
-          {group.rate_scopes.filter((scoped) => scoped.scope !== "unknown").map((scoped) => (
-            <Badge key={scoped.scope} variant="secondary" className="h-5 px-1.5 text-[10px] font-normal">
-              {scopeLabel(scoped.scope)}
-              {scoped.whole_call_rate.samples > 0 && (
-                <span className="text-muted-foreground">
-                  {" \u00b7 "}
-                  {scoped.whole_call_rate.samples}
-                </span>
-              )}
-            </Badge>
-          ))}
-        </span>
       </TableCell>
     </TableRow>
   );

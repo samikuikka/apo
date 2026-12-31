@@ -435,7 +435,6 @@ function CallDetail({
 	const metaParts = [
 		span.kind === "generation" ? modelShort(span.model ?? "") : null,
 		`${Math.round(span.durMs)}ms`,
-		span.kind === "generation" ? "TTFT 240ms" : null,
 		span.kind === "generation" ? "38.2 tok/s" : null,
 		span.tokens !== undefined ? `${span.tokens} tok` : null,
 	].filter(Boolean);

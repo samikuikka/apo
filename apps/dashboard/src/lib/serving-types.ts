@@ -39,23 +39,6 @@ export interface ServingIdentity {
   evidence?: Partial<Record<IdentityField, IdentityEvidence>> | null;
 }
 
-/** Speed evidence for one generation call. */
-export interface GenerationRates {
-  time_to_first_token_ms: number | null;
-  whole_call_output_tokens_per_second: number | null;
-  streaming_output_tokens_per_second: number | null;
-  output_token_scope: "text" | "all_output" | "unknown";
-  streaming_unavailable_reason:
-    | "missing_timing"
-    | "invalid_timing"
-    | "missing_usage"
-    | "scope_mismatch"
-    | "unknown_scope"
-    | "incomplete_call"
-    | "aggregate_only"
-    | null;
-}
-
 /** A median plus the sample count that produced it. */
 export interface RateSummary {
   median: number | null;
@@ -212,13 +195,6 @@ export function formatRateSummary(rate: RateSummary): string {
   return rate.samples > 0 ? `${base} \u00b7 ${rate.samples}` : base;
 }
 
-/** Display name for a token scope. */
-export function scopeLabel(scope: "text" | "all_output" | "unknown"): string {
-  if (scope === "text") return "Text";
-  if (scope === "all_output") return "All Output";
-  return "Unknown Scope";
-}
-
 /** The one-line cost-coverage summary: what each pricing quality covered
  * and how many calls were left out. Empty string when nothing to say. */
 export function costCoverageLabel(coverage: CostCoverage | null | undefined): string {
@@ -310,26 +286,4 @@ export interface ServingCallFields {
   service_tier?: string | null;
   request_model?: string | null;
   response_model?: string | null;
-}
-
-/** Build the rate view for one call from the flat per-call timing fields.
- * The rate medians live only in summaries; a single call carries TTFT and
- * its token scope, which is what this surfaces. Null when the call reported
- * neither. */
-export function generationRatesFromCallFields(call: {
-  time_to_first_token_ms?: number | null;
-  output_token_scope?: string | null;
-}): GenerationRates | null {
-  const scope =
-    call.output_token_scope === "text" || call.output_token_scope === "all_output"
-      ? call.output_token_scope
-      : "unknown";
-  if (call.time_to_first_token_ms == null && scope === "unknown") return null;
-  return {
-    time_to_first_token_ms: call.time_to_first_token_ms ?? null,
-    whole_call_output_tokens_per_second: null,
-    streaming_output_tokens_per_second: null,
-    output_token_scope: scope,
-    streaming_unavailable_reason: null,
-  };
 }

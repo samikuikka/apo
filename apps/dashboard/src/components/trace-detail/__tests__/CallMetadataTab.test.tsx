@@ -37,3 +37,53 @@ describe("CallMetadataTab tokens", () => {
     );
   });
 });
+
+describe("CallMetadataTab serving", () => {
+  it("lists who served a generation, and nothing about first-token timing or token scope", () => {
+    render(
+      <CallMetadataTab
+        run={null}
+        call={call({
+          observation_type: "GENERATION",
+          api_provider: "openrouter",
+          serving_host: "baseten",
+          service_tier: "priority",
+          request_model: "claude-opus-5-5",
+          time_to_first_token_ms: 500,
+          output_token_scope: "all_output",
+        })}
+      />,
+    );
+
+    expect(screen.getByText("API Provider")).toBeInTheDocument();
+    expect(screen.getByText("baseten")).toBeInTheDocument();
+    expect(screen.getByText("Served Tier")).toBeInTheDocument();
+    expect(screen.queryByText("Route")).not.toBeInTheDocument();
+    expect(screen.queryByText("Request Model")).not.toBeInTheDocument();
+    expect(screen.queryByText(/TTFT|First Token|Token Scope|All Output/)).not.toBeInTheDocument();
+  });
+
+  it("names the requested model when another one answered", () => {
+    render(
+      <CallMetadataTab
+        run={null}
+        call={call({
+          observation_type: "GENERATION",
+          model: "fallback-model",
+          request_model: "primary-model",
+          response_model: "fallback-model",
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Request Model")).toBeInTheDocument();
+    expect(screen.getByText("primary-model")).toBeInTheDocument();
+    expect(screen.queryByText("Response Model")).not.toBeInTheDocument();
+  });
+
+  it("adds no serving rows to a tool call", () => {
+    render(<CallMetadataTab run={null} call={call({ observation_type: "TOOL", api_provider: "openrouter" })} />);
+
+    expect(screen.queryByText("API Provider")).not.toBeInTheDocument();
+  });
+});
