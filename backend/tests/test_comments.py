@@ -29,7 +29,21 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
-from apo.models.db import LoggedCallDB, RunDB
+from apo.models.db import LoggedCallDB, RunDB, UserDB
+
+from .conftest import seed_project_for_user
+
+
+def _seed_user(session: Session, user_id: str) -> None:
+    session.add(
+        UserDB(
+            id=user_id,
+            email=f"{user_id}@test",
+            name=user_id,
+            password_hash="x",
+        )
+    )
+    session.flush()
 
 
 @pytest.fixture(autouse=True)
@@ -134,6 +148,96 @@ class TestCreateComment:
         )
         assert resp.status_code == 201
         assert resp.json()["content"] == "hello world"
+
+
+class TestCreateCommentAcrossProjects:
+    def test_comment_lands_in_the_callers_own_project_when_ids_collide(
+        self, session: Session, make_authed_client
+    ) -> None:
+        # OTel trace ids are public: two Projects can project the same id
+        # (RunDB's PK is a surrogate row_id). The comment must land in the
+        # Project the caller can act in, never an arbitrary owner picked
+        # by an unscoped lookup.
+        _seed_user(session, "user-a")
+        _seed_user(session, "user-b")
+        _ = seed_project_for_user(session, "user-a", project_id="proj-1")
+        _ = seed_project_for_user(session, "user-b", project_id="proj-2")
+        session.add(
+            RunDB(
+                id="trace-1",
+                project="proj-2",
+                task_id="t1",
+                flow_name="flow1",
+                version="1",
+                created_at=datetime.now(timezone.utc),
+            )
+        )
+        session.commit()
+
+        authed = make_authed_client("user-b", session)
+        resp = authed.post(
+            "/api/v1/comments",
+            json={
+                "object_id": "trace-1",
+                "object_type": "trace",
+                "content": "Ours, not proj-1's",
+            },
+        )
+        assert resp.status_code == 201
+        assert resp.json()["project_id"] == "proj-2"
+
+    def test_demo_copy_never_wins_the_collision(
+        self, session: Session, make_authed_client
+    ) -> None:
+        # The demo authorizes everyone as a viewer, so as a candidate it
+        # would win every id collision and the write would then die on the
+        # demo guard; the owning member's Project must win instead.
+        _seed_user(session, "user-b")
+        _ = seed_project_for_user(session, "user-b", project_id="proj-2")
+        for project in ("demo", "proj-2"):
+            session.add(
+                RunDB(
+                    id="trace-demo-copy",
+                    project=project,
+                    task_id="t1",
+                    flow_name="flow1",
+                    version="1",
+                    created_at=datetime.now(timezone.utc),
+                )
+            )
+        session.commit()
+
+        authed = make_authed_client("user-b", session)
+        resp = authed.post(
+            "/api/v1/comments",
+            json={
+                "object_id": "trace-demo-copy",
+                "object_type": "trace",
+                "content": "Comment on our copy",
+            },
+        )
+        assert resp.status_code == 201
+        assert resp.json()["project_id"] == "proj-2"
+
+    def test_member_of_no_owner_gets_opaque_404(
+        self, session: Session, make_authed_client
+    ) -> None:
+        _seed_user(session, "user-a")
+        _seed_user(session, "user-b")
+        _ = seed_project_for_user(session, "user-a", project_id="proj-1")
+        _ = seed_project_for_user(session, "user-b", project_id="proj-2")
+        session.commit()
+
+        authed = make_authed_client("user-c", session)
+        resp = authed.post(
+            "/api/v1/comments",
+            json={
+                "object_id": "trace-2",
+                "object_type": "trace",
+                "content": "Should not land anywhere",
+            },
+        )
+        assert resp.status_code == 404
 
 
 class TestListComments:

@@ -10,8 +10,8 @@ CallMetricDB (observation-level) and RunMetricDB (trace-level) models.
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from ..services.project_memberships import (
-    authorize_project_request,
     enforce_project_read_from_request,
+    first_authorized_candidate_project,
     readable_project_ids_for_request,
 )
 from sqlmodel import Session, col, select
@@ -50,28 +50,6 @@ def _credential_project(http_request: Request) -> str | None:
     return str(project) if project else None
 
 
-def _session_score_project(
-    http_request: Request,
-    session: Session,
-    candidate_projects: list[str],
-) -> str:
-    """Authorize a session/open-dev score write against the target's Project.
-
-    Trace/observation IDs are public OTel identifiers and can collide across
-    Projects, so every Project owning the ID is a candidate; the first one
-    the caller is a member of wins. No authorized candidate → 404 (opaque).
-    """
-    for project in candidate_projects:
-        try:
-            _ = authorize_project_request(
-                http_request, session, project, minimum_role="member"
-            )
-        except HTTPException:
-            continue
-        return project
-    raise HTTPException(status_code=404, detail="Run not found")
-
-
 def _run_candidate_projects(session: Session, trace_id: str) -> list[str]:
     """Projects that own a run with this public trace ID."""
     runs = session.exec(select(RunDB).where(RunDB.id == trace_id)).all()
@@ -104,8 +82,11 @@ async def create_trace_score_endpoint(
     else:
         # Session / open-dev: the Project comes from the target run's
         # durable ownership and the caller must be a member.
-        project = _session_score_project(
-            http_request, session, _run_candidate_projects(session, trace_id)
+        project = first_authorized_candidate_project(
+            http_request,
+            session,
+            _run_candidate_projects(session, trace_id),
+            not_found_detail="Run not found",
         )
     try:
         metric = create_trace_score(
@@ -145,8 +126,11 @@ async def create_observation_score_endpoint(
     else:
         # Session / open-dev: the Project comes from the target call's
         # durable ownership and the caller must be a member.
-        project = _session_score_project(
-            http_request, session, _call_candidate_projects(session, obs_id)
+        project = first_authorized_candidate_project(
+            http_request,
+            session,
+            _call_candidate_projects(session, obs_id),
+            not_found_detail="Call not found",
         )
     try:
         metric = create_observation_score(
@@ -207,7 +191,12 @@ async def create_bulk_scores(
             candidates = _call_candidate_projects(session, request.observation_id)
         else:
             candidates = _run_candidate_projects(session, request.trace_id or "")
-        project = _session_score_project(http_request, session, candidates)
+        project = first_authorized_candidate_project(
+            http_request,
+            session,
+            candidates,
+            not_found_detail="Run not found",
+        )
     created = 0
     errors: list[str] = []
 

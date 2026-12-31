@@ -331,8 +331,6 @@ def delete_trace_projection(
         ).all()
         resolved.update(row[0] for row in rows)
     if not resolved:
-        # No trace id anywhere: still drop the soft ingest reference and any
-        # projection row linked only by task_run_id.
         traces = _exec_in(
             session,
             "DELETE FROM runs WHERE project = :p AND task_run_id IN :ids",
@@ -654,7 +652,6 @@ async def expire_run_evidence(
         run_ids = [run_id for run_id, _ in candidates]
         trace_ids = [t for _, t in candidates if t]
 
-        # Stored objects go first, while their manifest rows are readable.
         await delete_deliverable_objects_for_runs(session, run_ids)
 
         if table_exists(session, "agent_task_deliverables"):
@@ -669,8 +666,6 @@ async def expire_run_evidence(
                 "DELETE FROM agent_task_check_reports WHERE run_id IN :ids",
                 {"ids": run_ids},
             )
-        # Judgment rows keep their verdict scalars (pass_result, check
-        # counts, model); only the replayed check evidence goes.
         if table_exists(session, "agent_task_judgments"):
             summary["blanked_judgments"] = summary.get("blanked_judgments", 0) + _exec_in(
                 session,
@@ -688,7 +683,6 @@ async def expire_run_evidence(
                 "OR executor_snapshot_json IS NOT NULL)",
                 {"ids": run_ids},
             )
-        # The inline transcript goes; the run row and its verdict stay.
         _ = _exec_in(
             session,
             "UPDATE agent_task_runs SET transcript_json = NULL, "
@@ -718,7 +712,6 @@ def _delete_old_runs(session: Session, cutoff: datetime) -> int:
     The demo project is never purged — its content is managed by
     ``demo_workspace`` reseeding, not retention.
     """
-    # Collect the IDs of runs to expire first — children reference these.
     old_run_ids = [
         row[0]
         for row in session.execute(
@@ -1073,7 +1066,6 @@ async def cleanup_expired_artifact_uploads(session: Session) -> dict[str, int]:
     for backend, group in by_backend.items():
         store = get_store(backend)
         for row in group:
-            # Remove any partial staging bytes idempotently.
             if row.storage_key is not None:
                 try:
                     await store.delete(row.storage_key)
@@ -1271,7 +1263,6 @@ def vacuum_sqlite() -> dict[str, object]:
             except ValueError:
                 configured_cap = 0
             page_count = _pragma_int("PRAGMA page_count")
-            # Lift well above the current size (0 is not "unlimited").
             lifted = min(page_count + 131_072, 0x7FFFFFFF)
             applied = _pragma_int(f"PRAGMA max_page_count={lifted}")
             if applied < page_count:
@@ -1577,8 +1568,6 @@ def get_db_table_sizes(limit: int = 15) -> dict[str, object]:
 # engine uses NullPool, so a one-shot startup PRAGMA would cover nothing.
 # ``get_db_size_info`` reports the configured value from the env.
 
-
-# --- Background loop -------------------------------------------------------
 
 import threading  # noqa: E402
 
