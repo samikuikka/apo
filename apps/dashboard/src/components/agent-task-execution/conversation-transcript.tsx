@@ -1,13 +1,14 @@
 "use client";
 
-import { useState, useCallback, useMemo } from "react";
-import { Accordion as AccordionPrimitive } from "radix-ui";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import {
-  Wrench,
-  Terminal,
-  Copy,
+  Brain,
   Check,
-  ChevronDown,
+  ChevronRight,
+  Copy,
+  FileText,
+  Wrench,
+  type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ExpandableJson } from "@/components/ExpandableJson";
@@ -20,23 +21,13 @@ import {
 } from "@/components/trace-detail/FlatKeyValuePreview";
 import { TraceHomeLink } from "@/components/trace-detail";
 import type { ChatMessage } from "@/lib/conversation-from-trace";
+import { toTranscriptEntries, type TranscriptEntry } from "@/lib/transcript-entries";
 
 interface ConversationTranscriptProps {
   /** Conversation messages derived from the linked trace. */
   conversation: ChatMessage[];
   /** Trace id, used to link out to the full viewer from the empty state. */
   traceRunId?: string | null;
-}
-
-interface ToolCallInfo {
-  id?: string;
-  name: string;
-  arguments: string;
-}
-
-interface ToolResultInfo {
-  id: string;
-  output: string;
 }
 
 function tryParseJson(text: string): unknown {
@@ -144,7 +135,7 @@ function CopyButton({ text }: { text: string }) {
   return (
     <button
       type="button"
-      onClick={(e) => { e.stopPropagation(); handleCopy(); }}
+      onClick={handleCopy}
       className="inline-flex items-center justify-center h-6 w-6 text-muted-foreground/40 hover:text-muted-foreground cursor-pointer transition-colors hover:bg-muted/50"
       title="Copy to clipboard"
       aria-label="Copy to clipboard"
@@ -154,95 +145,61 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-// Open on arrival: the message row around a block is already the click that
-// asked to see it, so a second click per call only hid what was asked for.
-function ToolCallBlock({ toolCall }: { toolCall: ToolCallInfo }) {
-  const [isOpen, setIsOpen] = useState(true);
-  const summary = useMemo(() => summarizeArguments(toolCall.arguments), [toolCall.arguments]);
+/** A one-line row for the machinery around the conversation, closed on arrival. */
+function Disclosure({
+  icon: Icon,
+  label,
+  mono = false,
+  summary,
+  children,
+}: {
+  icon: LucideIcon;
+  label: string;
+  mono?: boolean;
+  summary?: string;
+  children: ReactNode;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
 
   return (
-    <div className="border border-border/60 overflow-hidden bg-muted/30">
+    <div className="border border-border/40 bg-muted/20">
       <button
-        className="flex items-center gap-3 px-3 py-2.5 w-full cursor-pointer hover:bg-muted/40 transition-colors text-left"
-        onClick={() => setIsOpen(!isOpen)}
         type="button"
+        className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/40"
+        onClick={() => setIsOpen((open) => !open)}
         aria-expanded={isOpen}
       >
-        <Wrench className="h-4 w-4 text-muted-foreground/60 shrink-0" />
-        <span className="text-sm font-mono text-foreground">{toolCall.name}</span>
-        <span className="text-sm text-muted-foreground/50 flex-1 truncate font-mono">
-          {!isOpen && summary}
-        </span>
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="text-xs text-muted-foreground px-2 py-0.5 bg-muted">
-            Tool Call
-          </span>
-          <ChevronDown className={cn("h-4 w-4 text-muted-foreground/40 transition-transform", !isOpen && "-rotate-90")} />
-        </div>
-      </button>
-      {isOpen && (
-        <div className="border-t border-border/40 bg-background/30">
-          <ToolArguments args={toolCall.arguments} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ToolOutputBlock({ result }: { result: ToolResultInfo }) {
-  const [isOpen, setIsOpen] = useState(true);
-
-  return (
-    <div className="border border-border/60 overflow-hidden bg-muted/30">
-      <button
-        className="flex items-center gap-3 px-3 py-2.5 w-full cursor-pointer hover:bg-muted/40 transition-colors text-left"
-        onClick={() => setIsOpen(!isOpen)}
-        type="button"
-        aria-expanded={isOpen}
-      >
-        <Terminal className="h-4 w-4 text-success shrink-0" />
-        <span className="text-sm font-mono text-foreground">{result.id}</span>
-        <span className="text-sm text-muted-foreground/50 flex-1 truncate font-mono">
-          {!isOpen && result.output.slice(0, 200)}
-        </span>
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="text-xs text-success px-2 py-0.5 bg-success/10">
-            Tool Output
-          </span>
-          <ChevronDown className={cn("h-4 w-4 text-muted-foreground/40 transition-transform", !isOpen && "-rotate-90")} />
-        </div>
-      </button>
-      {isOpen && (
-        <div className="border-t border-border/40 bg-background/30">
-          <ToolOutput output={result.output} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Pull OpenAI-shape tool_calls off an assistant message into a flat list. */
-function extractToolCalls(message: ChatMessage): ToolCallInfo[] {
-  if (!Array.isArray(message.tool_calls)) return [];
-  return message.tool_calls.map((call) => ({
-    id: call.id,
-    name: call.function?.name ?? "unknown",
-    arguments: call.function?.arguments ?? "",
-  }));
-}
-
-function AssistantMessageContent({ message }: { message: ChatMessage }) {
-  const toolCalls = extractToolCalls(message);
-  return (
-    <div className="space-y-1.5">
-      {message.content && <MessageText text={message.content} />}
-      {toolCalls.map((tc) => (
-        <ToolCallBlock
-          key={`tc-${tc.id ?? tc.name}-${tc.arguments.slice(0, 32)}`}
-          toolCall={tc}
+        <ChevronRight
+          className={cn("h-3.5 w-3.5 shrink-0 transition-transform", isOpen && "rotate-90")}
         />
-      ))}
+        <Icon className="h-3.5 w-3.5 shrink-0" />
+        <span className={cn("shrink-0 text-foreground/80", mono && "font-mono")}>{label}</span>
+        {summary && !isOpen && (
+          <span className={cn("min-w-0 flex-1 truncate", mono && "font-mono")}>{summary}</span>
+        )}
+      </button>
+      {isOpen && <div className="border-t border-border/40 bg-background/30">{children}</div>}
     </div>
+  );
+}
+
+function ToolRow({ entry }: { entry: Extract<TranscriptEntry, { kind: "tool" }> }) {
+  const { name, args, output } = entry;
+  return (
+    <Disclosure
+      icon={Wrench}
+      label={name}
+      mono
+      summary={args ? summarizeArguments(args) : (output ?? "").slice(0, 200)}
+    >
+      {args && <ToolArguments args={args} />}
+      {output !== null && (
+        <div className={cn(args && "border-t border-border/40")}>
+          <p className="px-3 pt-2 text-xs text-muted-foreground">Output</p>
+          <ToolOutput output={output} />
+        </div>
+      )}
+    </Disclosure>
   );
 }
 
@@ -250,9 +207,9 @@ function AssistantMessageContent({ message }: { message: ChatMessage }) {
  * A message's text. An agent answering with structured output sends its JSON
  * as plain text, which markdown flattens into one paragraph and actively
  * corrupts (`snake_case` keys turn to italics), so a payload gets the same
- * tree the tool blocks above already use.
+ * tree the tool rows use.
  *
- * Fully expanded, unlike those blocks: a tool result is reference material you
+ * Fully expanded, unlike those rows: a tool result is reference material you
  * drill into, but this is the answer itself, and the default policy would hide
  * every finding under `notes` behind a click.
  */
@@ -260,61 +217,66 @@ function MessageText({ text }: { text: string }) {
   const payload = useMemo(() => parseJsonPayload(text), [text]);
   if (payload !== null) return <ExpandableJson data={payload} initialDetail="full" />;
   return (
-    <div className="min-w-0 max-w-full overflow-x-auto break-words text-sm text-foreground/80 leading-relaxed">
+    <div className="min-w-0 max-w-full overflow-x-auto break-words text-sm text-foreground leading-relaxed">
       <Markdown>{text}</Markdown>
     </div>
   );
 }
 
-function ToolMessageContent({ message }: { message: ChatMessage }) {
-  const result: ToolResultInfo = {
-    // Tool-role messages don't carry an id in OpenAI shape; fall back to name or content hash.
-    id: message.name ?? "tool-result",
-    output: message.content,
-  };
-  return <ToolOutputBlock result={result} />;
+const ROLE_LABELS: Record<string, string> = { user: "User", assistant: "Assistant" };
+
+function MessageBlock({ role, text }: { role: string; text: string }) {
+  return (
+    <div className={cn("px-3 py-2.5", role === "user" && "bg-muted/50")}>
+      <div className="mb-1 flex items-center justify-between">
+        <span className="text-xs font-medium text-muted-foreground">
+          {ROLE_LABELS[role] ?? role}
+        </span>
+        <CopyButton text={text} />
+      </div>
+      <MessageText text={text} />
+    </div>
+  );
 }
 
-function getPreviewText(message: ChatMessage): string {
-  const firstCall = message.tool_calls?.[0]?.function;
-  if (firstCall) {
-    const calls = message.tool_calls?.length ?? 0;
-    const more = calls > 1 ? ` +${calls - 1} more` : "";
-    return `${firstCall.name}  ${summarizeArguments(firstCall.arguments ?? "")}${more}`;
+function EntryView({ entry }: { entry: TranscriptEntry }) {
+  switch (entry.kind) {
+    case "message":
+      return <MessageBlock role={entry.role} text={entry.text} />;
+    case "tool":
+      return <ToolRow entry={entry} />;
+    case "system":
+      return (
+        <Disclosure icon={FileText} label={entry.opening ? "System prompt" : "System message"}>
+          <PlainOutput text={entry.text} />
+        </Disclosure>
+      );
+    case "context":
+      return (
+        <Disclosure icon={FileText} label="Injected context">
+          <PlainOutput text={entry.text} />
+        </Disclosure>
+      );
+    case "thinking":
+      return (
+        <Disclosure icon={Brain} label="Thinking" summary={entry.text.slice(0, 200)}>
+          <PlainOutput text={entry.text} />
+        </Disclosure>
+      );
   }
-  const text = message.content ?? "";
-  return text.length > 120 ? text.slice(0, 120) + "..." : text;
 }
 
-function copyTextFor(message: ChatMessage): string {
-  if (message.tool_calls && message.tool_calls.length > 0) {
-    return JSON.stringify(
-      { role: message.role, content: message.content, tool_calls: message.tool_calls },
-      null,
-      2,
-    );
-  }
-  return message.content ?? "";
-}
-
-const roleConfig: Record<string, { label: string }> = {
-  user: { label: "user" },
-  assistant: { label: "assistant" },
-  system: { label: "system" },
-  tool: { label: "tool" },
-};
-
-// Accordion item ids carry a slice of the message preview (plus the position
-// as a uniqueness tiebreaker) so keys stay tied to message content.
-function messageItemId(message: ChatMessage, idx: number): string {
-  return `msg-${idx}-${getPreviewText(message).slice(0, 24)}`;
+function countLabel(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 export function ConversationTranscript({
   conversation,
   traceRunId,
 }: ConversationTranscriptProps) {
-  if (conversation.length === 0) {
+  const entries = useMemo(() => toTranscriptEntries(conversation), [conversation]);
+
+  if (entries.length === 0) {
     return (
       <div className="border border-border/60 bg-card/70 px-4 py-8 text-center">
         <p className="text-sm text-muted-foreground">
@@ -335,59 +297,24 @@ export function ConversationTranscript({
     );
   }
 
-  const firstMessage = conversation[0];
-  const defaultOpen = firstMessage ? [messageItemId(firstMessage, 0)] : [];
+  const messageCount = entries.filter((entry) => entry.kind === "message").length;
+  const toolCount = entries.filter((entry) => entry.kind === "tool").length;
 
   return (
-    <div className="border border-border/60 bg-card/70 overflow-hidden">
-      <div className="flex items-center min-h-[52px] px-4 py-2 border-b border-border/40 shrink-0">
+    <div className="border border-border/60 bg-card/70">
+      <div className="flex min-h-[52px] items-center border-b border-border/40 px-4 py-2">
         <h2 className="text-sm font-medium text-foreground">Conversation History</h2>
-        <span className="ml-2 text-xs text-muted-foreground">{conversation.length} messages</span>
+        <span className="ml-2 text-xs text-muted-foreground">
+          {countLabel(messageCount, "message")}
+          {toolCount > 0 && ` · ${countLabel(toolCount, "tool call")}`}
+        </span>
       </div>
-
-      <div className="overflow-y-auto max-h-[calc(100vh-400px)] min-h-[200px]">
-        <AccordionPrimitive.Root type="multiple" defaultValue={defaultOpen}>
-          {conversation.map((message, idx) => {
-            const config = roleConfig[message.role] ?? { label: message.role };
-            const preview = getPreviewText(message);
-            const id = messageItemId(message, idx);
-            const copy = copyTextFor(message);
-            const isTool = message.role === "tool";
-
-            return (
-              <AccordionPrimitive.Item key={id} value={id} className="border-b border-border/40 last:border-b-0">
-                <AccordionPrimitive.Header className="flex items-center">
-                  <AccordionPrimitive.Trigger className="flex flex-1 items-center justify-between py-3 px-4 gap-3 hover:no-underline hover:bg-muted/30 transition-none text-left [&[data-state=open]>svg.accordion-chevron]:rotate-180">
-                    <div className="flex items-center gap-2 flex-1 min-w-0">
-                      <span className="text-sm font-medium text-foreground shrink-0 min-w-16">{config.label}</span>
-                      <div className="flex-1 w-0 overflow-hidden">
-                        <span className="text-sm text-muted-foreground block truncate">{preview}</span>
-                      </div>
-                    </div>
-                    <ChevronDown className="accordion-chevron h-4 w-4 shrink-0 text-muted-foreground/40 transition-transform -rotate-90" />
-                  </AccordionPrimitive.Trigger>
-                  {/* Sibling (not nested) so we don't put a <button> inside the
-                      trigger's <button>, which HTML forbids and React flags as
-                      a hydration error. */}
-                  <div className="flex items-center pr-4">
-                    <CopyButton text={copy} />
-                  </div>
-                </AccordionPrimitive.Header>
-                <AccordionPrimitive.Content className="overflow-hidden text-sm">
-                  <div className="pb-4 pt-0 px-4 space-y-1.5 ml-16">
-                    {message.role === "assistant" ? (
-                      <AssistantMessageContent message={message} />
-                    ) : isTool ? (
-                      <ToolMessageContent message={message} />
-                    ) : (
-                      <MessageText text={message.content} />
-                    )}
-                  </div>
-                </AccordionPrimitive.Content>
-              </AccordionPrimitive.Item>
-            );
-          })}
-        </AccordionPrimitive.Root>
+      <div className="space-y-2 p-4">
+        {entries.map((entry, idx) => (
+          // The conversation is loaded once and never reordered.
+          // eslint-disable-next-line react/no-array-index-key
+          <EntryView key={idx} entry={entry} />
+        ))}
       </div>
     </div>
   );

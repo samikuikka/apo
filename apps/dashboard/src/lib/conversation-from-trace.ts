@@ -24,9 +24,10 @@
  * instead of the agent's conversation (issue #412). Selection is therefore
  * allowlist-first: generations the SDK names as the agent's own
  * (`agent.generate`, `ai.generateText`, `ai.streamText`) are preferred over
- * everything else, and only traces with no such generation (imports, foreign
- * emitters) fall back to the newest-with-messages rule with harness-owned
- * names (`judge:*`, `t.agent:*`) excluded.
+ * everything else, and only traces with no such generation (imports, agents
+ * that name their own spans) fall back to the newest-with-messages rule with
+ * harness-owned calls (marked `apo.harness`, or named `judge:*` / `t.agent:*`)
+ * excluded.
  *
  * Messages are already normalized to OpenAI shape by the backend
  * (`normalize_genai_message` in `otel_normalization/_shared.py`).
@@ -54,6 +55,8 @@ export interface ChatMessage {
     function?: { name: string; arguments: string };
   }>;
   name?: string;
+  /** The model's reasoning, kept apart from what it said. */
+  thinking?: string;
   /** Multimodal content parts (image/audio/file), if present in the source. */
   content_parts?: Array<Record<string, unknown>>;
 }
@@ -95,8 +98,8 @@ const AGENT_GENERATION_NAMES = new Set([
  * are `t.judge` calls (SDK-named); `t.agent:` spans wrap whole agent-session
  * checks. Their wrapped payloads form messages arrays but are not
  * conversation turns. Task-code harness spans (simulated-user turns,
- * finished-checks) have no SDK-given name — the allowlist above, not this
- * denylist, is what keeps them out of selection.
+ * finished-checks) have no SDK-given name; their emitter marks them
+ * `apo.harness`, which arrives as {@link LoggedCall.harness}.
  */
 const HARNESS_SPAN_PREFIXES = ["judge:", "t.agent:"];
 
@@ -105,6 +108,7 @@ function isAgentNamedGeneration(call: LoggedCall): boolean {
 }
 
 function isHarnessOwnedGeneration(call: LoggedCall): boolean {
+  if (call.harness) return true;
   const name = call.step_name ?? "";
   return HARNESS_SPAN_PREFIXES.some((prefix) => name.startsWith(prefix));
 }
@@ -121,7 +125,7 @@ const MAX_GENERATION_PROBES = 6;
  * Agent-named generations are probed exclusively when present, so any number
  * of trailing harness generations (judges, sim-users) cannot capture the
  * selection. Traces without an SDK-named agent generation (imports, foreign
- * emitters) fall back to a trailing window with harness-owned names skipped —
+ * emitters) fall back to a trailing window with harness-owned calls skipped —
  * the same layering as {@link deriveConversationFromTrace}'s primary path.
  */
 export function conversationProbeOrder(generations: LoggedCall[]): LoggedCall[] {
@@ -401,6 +405,7 @@ function dedupe(messages: ChatMessage[]): ChatMessage[] {
       prev &&
       prev.role === msg.role &&
       prev.content === msg.content &&
+      prev.thinking === msg.thinking &&
       prev.name === msg.name &&
       prev.tool_call_id === msg.tool_call_id &&
       sameToolCalls(prev.tool_calls, msg.tool_calls)
@@ -414,6 +419,7 @@ function dedupe(messages: ChatMessage[]): ChatMessage[] {
 
 function isRenderable(msg: ChatMessage): boolean {
   if (msg.content && msg.content.length > 0) return true;
+  if (msg.thinking) return true;
   if (Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0) return true;
   if (Array.isArray(msg.content_parts) && msg.content_parts.length > 0) return true;
   return false;

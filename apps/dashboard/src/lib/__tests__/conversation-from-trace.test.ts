@@ -65,10 +65,45 @@ describe("conversationProbeOrder", () => {
     ]);
     expect(order.map((c) => c.id)).toEqual(["gen-2", "gen-1"]);
   });
+
+  it("skips calls marked apo.harness when the agent names its own spans", () => {
+    const order = conversationProbeOrder([
+      makeCall({ id: "sim", step_name: "sim-user", step_index: 0, harness: true }),
+      makeCall({ id: "agent", step_name: "gen_ai.chat claude-opus-5-5", step_index: 1, harness: false }),
+      makeCall({ id: "done", step_name: "finished-check", step_index: 2, harness: true }),
+      makeCall({ id: "judge", step_name: "judge:Q-001", step_index: 3, harness: false }),
+    ]);
+    expect(order.map((c) => c.id)).toEqual(["agent"]);
+  });
 });
 
 describe("deriveConversationFromTrace", () => {
   describe("native SDK traces (messages arrays)", () => {
+    it("shows the agent's conversation, not a trailing turn-done check that carries messages", () => {
+      const trace = makeTrace([
+        makeCall({
+          id: "agent",
+          step_name: "gen_ai.chat claude-opus-5-5",
+          step_index: 0,
+          input: { messages: [{ role: "user", content: "Which clause differs?" }] },
+          output: { messages: [{ role: "assistant", content: "The survival clause." }] },
+        }),
+        makeCall({
+          id: "done",
+          step_name: "finished-check",
+          step_index: 1,
+          harness: true,
+          input: { messages: [{ role: "system", content: "You're evaluating a test conversation" }] },
+          output: { messages: [{ role: "assistant", content: '{"isFinished":true}' }] },
+        }),
+      ]);
+
+      expect(deriveConversationFromTrace(trace).messages.map((m) => m.content)).toEqual([
+        "Which clause differs?",
+        "The survival clause.",
+      ]);
+    });
+
     it("reads the last generation's input+output messages", () => {
       const trace = makeTrace([
         makeCall({
