@@ -115,7 +115,6 @@ def _to_summary(
         generation_usage=_generation_usage_summary(run),
         model_providers=_model_provider_pairs(run),
         total_tokens=run.total_tokens,
-        # Issue #309 reasoning + timing rollups (see AgentTaskRunSummary).
         total_reasoning_tokens=run.total_reasoning_tokens,
         max_call_reasoning_tokens=run.max_call_reasoning_tokens,
         max_call_reasoning_call_id=run.max_call_reasoning_call_id,
@@ -300,7 +299,6 @@ def _to_detail(
         generation_usage=_generation_usage_summary(run),
         model_providers=_model_provider_pairs(run),
         total_tokens=run.total_tokens,
-        # Issue #309 reasoning + timing rollups (see AgentTaskRunSummary).
         total_reasoning_tokens=run.total_reasoning_tokens,
         max_call_reasoning_tokens=run.max_call_reasoning_tokens,
         max_call_reasoning_call_id=run.max_call_reasoning_call_id,

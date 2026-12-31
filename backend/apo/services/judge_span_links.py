@@ -112,7 +112,7 @@ def _annotate_run_checks(
             if isinstance(recorded, str) and recorded in known_span_ids:
                 continue
             if isinstance(recorded, str) and recorded:
-                del judge["span_id"]  # emission-time id the trace doesn't have
+                del judge["span_id"]
             if fallback:
                 judge["span_id"] = fallback
 

@@ -321,22 +321,19 @@ def _load_primary_models(
 def _checks_with_judge_span_links(
     session: Session,
     task_run: AgentTaskRunDB,
+    project: str | None,
 ) -> list[dict[str, object]] | None:
     """Effective check report with judge-span deep links stamped on.
 
     Issue #288: every judge metadata that can be tied to a span in the run's
     trace carries ``span_id``, so the UI can link a failed check straight
-    into the judge's span in the trace view.
+    into the judge's span in the trace view. ``project`` is the run's Batch
+    project, the scope the span join reads in; ``None`` (no Batch row)
+    leaves the checks unlinked.
     """
     checks = projected_check_report(session, task_run)
-    if checks:
-        # The Batch is in the identity map here, so resolving the run's
-        # project for the judge-span join costs no extra query.
-        batch = session.get(AgentTaskBatchRunDB, task_run.batch_run_id)
-        if batch is not None:
-            annotate_judge_span_ids(
-                session, batch.project, [task_run], {task_run.id: checks}
-            )
+    if checks and project:
+        annotate_judge_span_ids(session, project, [task_run], {task_run.id: checks})
     return checks
 
 
@@ -469,7 +466,9 @@ def _build_task_run_detail(
         # Current surfaces show the effective projection —
         # recorded evidence stays inside the report, overlay adds
         # recorded_pass/correction metadata on corrected tests.
-        checks_json=_checks_with_judge_span_links(session, task_run),
+        checks_json=_checks_with_judge_span_links(
+            session, task_run, batch.project if batch is not None else None
+        ),
         transcript_json=task_run.transcript_json if include_transcript else None,
         deliverables_json=deliverables_json,
         error_category=classify_run_outcome(
@@ -561,8 +560,8 @@ async def create_agent_task_batch_run(
             detail={"kind": error.kind, "msg": str(error)},
         ) from error
     except Exception as error:
-        # bounded 500 for unexpected database transaction failures.
-        # Roll back, log server-side, and return a safe response without SQL/schema details.
+        # Bounded 500 for unexpected database transaction failures, without
+        # SQL/schema details.
         import logging
 
         logging.getLogger(__name__).exception("Batch creation failed")
@@ -591,10 +590,6 @@ async def create_agent_task_batch_run(
         attempts=attempts,
         requested_by_label=user_label(session, batch.requested_by_user_id),
     )
-
-
-# Cancellation routes. Declared above the catch-all task-id route so these
-# paths match first.
 
 
 @router.post("/agent-task-runs/{task_run_id}/cancel")
@@ -650,10 +645,6 @@ async def cancel_agent_task_batch_run(
     for attempt in attempts:
         request_cancellation(session, attempt_id=attempt.id)
     return {"ok": True, "cancelled": len(attempts)}
-
-
-# Deletion routes. Declared above the catch-all task-id route so these
-# paths match first.
 
 
 @router.delete("/agent-task-runs/{task_run_id}")
@@ -722,9 +713,6 @@ async def delete_agent_task_batch_run(
 
     counts = await delete_batch_runs(session, [batch])
     return {"ok": True, **counts}
-
-
-# Caller Executor create-and-claim
 
 
 class CallerCreateRequest(BaseModel):

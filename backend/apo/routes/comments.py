@@ -16,7 +16,9 @@ from ..db import get_session
 from ..models.db import CommentDB, CommentReactionDB, LoggedCallDB, RunDB
 from ..services.demo_workspace import require_project_not_demo
 from ..services.project_memberships import (
+    DEMO_PROJECT_ID,
     authorize_project_request,
+    first_authorized_candidate_project,
     readable_project_ids_for_request,
 )
 
@@ -76,13 +78,17 @@ async def create_comment(
     if not isinstance(content, str) or not content.strip():
         raise HTTPException(status_code=400, detail="content must not be empty")
 
-    # The Project comes from the TARGET's durable
-    # ownership, never from the body's ``project_id`` — the body value
-    # cannot authorize and cannot re-home the comment into another Project.
-    target_project = _resolve_comment_target_project(
-        session, str(object_type), str(object_id)
+    # The Project comes from the target's durable ownership, never from
+    # the body's ``project_id``: the body value cannot authorize and
+    # cannot re-home the comment into another Project.
+    target_project = first_authorized_candidate_project(
+        request,
+        session,
+        _comment_target_projects(session, str(object_type), str(object_id)),
+        not_found_detail=(
+            "Trace not found" if object_type == "trace" else "Observation not found"
+        ),
     )
-    _ = authorize_project_request(request, session, target_project)
     require_project_not_demo(target_project)
 
     mentioned = body.get("mentioned_user_ids")
@@ -311,30 +317,33 @@ def _comment_to_dict(
     }
 
 
-def _resolve_comment_target_project(
+def _comment_target_projects(
     session: Session, object_type: str, object_id: str
-) -> str:
-    """Derive a comment's Project from its target's durable ownership.
+) -> list[str]:
+    """Projects that own the comment target's durable row.
 
     The body's ``project_id`` is never authority. A
     ``trace`` comment resolves through ``RunDB``; an ``observation``
-    comment through ``LoggedCallDB``. Unknown types and missing targets
-    are denied (400/404) — fail closed rather than guessing a Project.
+    comment through ``LoggedCallDB``. Trace and observation ids can be
+    projected by several Projects, so every owner is a candidate and the
+    route authorizes against each; unknown types are denied (400), a
+    target no owner authorizes is denied (404): fail closed rather than
+    guessing a Project.
+
+    The demo project is never a candidate: it authorizes everyone as a
+    viewer, so it would win every id collision while the write then dies
+    on the demo guard below.
     """
     if object_type == "trace":
-        run = session.exec(
-            select(RunDB).where(RunDB.id == object_id)
-        ).first()
-        if run is None:
-            raise HTTPException(status_code=404, detail="Trace not found")
-        return run.project
-    if object_type == "observation":
-        call = session.exec(
-            select(LoggedCallDB).where(LoggedCallDB.id == object_id)
-        ).first()
-        if call is None:
-            raise HTTPException(status_code=404, detail="Observation not found")
-        return call.project
-    raise HTTPException(
-        status_code=400, detail="object_type must be 'trace' or 'observation'"
-    )
+        owners = session.exec(
+            select(RunDB.project).where(RunDB.id == object_id)
+        ).all()
+    elif object_type == "observation":
+        owners = session.exec(
+            select(LoggedCallDB.project).where(LoggedCallDB.id == object_id)
+        ).all()
+    else:
+        raise HTTPException(
+            status_code=400, detail="object_type must be 'trace' or 'observation'"
+        )
+    return [p for p in dict.fromkeys(owners) if p != DEMO_PROJECT_ID]

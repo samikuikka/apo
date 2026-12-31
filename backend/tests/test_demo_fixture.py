@@ -234,7 +234,6 @@ class TestFixtureLoads:
         assert run.configured_model == "z-ai/glm-5.3-flash"
         assert run.task_id == "tasks/dabstep/dabstep-merchant-high-fraud-fine-risk"
 
-        # The real-agent flagship: document-qa judged against sonnet.
         ra_run = session.get(AgentTaskRunDB, "demo-run-ra-001")
         assert ra_run is not None
         assert ra_run.status == "failed"

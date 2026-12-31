@@ -13,6 +13,7 @@ case and never grants management permissions on it.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Final, Literal
 
@@ -363,6 +364,32 @@ def authorize_project_request(
             status_code=403, detail=f"Project role required: {minimum_role}"
         )
     return membership
+
+
+def first_authorized_candidate_project(
+    request: object,
+    session: Session,
+    candidate_projects: Sequence[str],
+    *,
+    not_found_detail: str,
+) -> str:
+    """Authorize a write addressed by a public OTel id against its owners.
+
+    Trace and observation ids can be projected by several Projects, so a
+    route that resolves such an id to a Project cannot pick an arbitrary
+    owner: every owner is a candidate, and the first one the caller can
+    act in wins. No authorized candidate raises 404 with the caller's
+    ``not_found_detail`` so the other owners' existence stays opaque.
+    """
+    for project in candidate_projects:
+        try:
+            _ = authorize_project_request(
+                request, session, project, minimum_role="member"
+            )
+        except HTTPException:
+            continue
+        return project
+    raise HTTPException(status_code=404, detail=not_found_detail)
 
 
 def _authorize_demo_project(request: object) -> ProjectMembershipDB:

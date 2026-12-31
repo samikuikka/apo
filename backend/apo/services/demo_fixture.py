@@ -653,7 +653,7 @@ def _roll_up_counts(session: Session, batch: AgentTaskBatchRunDB) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Clearing (FK-safe order; supersedes the old demo_workspace seeder)
+# Clearing (FK-safe order)
 # ---------------------------------------------------------------------------
 
 
@@ -669,10 +669,17 @@ def _clear_demo_data(session: Session) -> None:
         TaskViewComparisonDB,
         col(TaskViewComparisonDB.project_id) == DEMO_PROJECT_ID,
     )
+    # Scoped to the demo project's schedule ids rather than an id prefix:
+    # schedule ids are globally unique PKs, so this clears exactly the
+    # demo's state rows whatever ids the fixture uses.
     _delete_where(
         session,
         AdaptiveTaskStateDB,
-        col(AdaptiveTaskStateDB.schedule_id).startswith("demo-"),
+        col(AdaptiveTaskStateDB.schedule_id).in_(
+            select(AgentTaskScheduleDB.id).where(
+                AgentTaskScheduleDB.project == DEMO_PROJECT_ID
+            )
+        ),
     )
     _delete_where(
         session,
