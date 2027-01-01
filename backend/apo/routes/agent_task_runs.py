@@ -270,8 +270,8 @@ def _load_primary_models(
         if isinstance(run.primary_model, str)
     }
 
-    # Fill the gaps from logged calls. Only query for runs still missing a
-    # model — keeps the fallback cheap when most runs already carry one.
+    # Only query runs still missing a model — keeps the fallback cheap
+    # when most runs already carry one.
     missing = [rid for rid in unique_trace_ids if rid not in model_map]
     if missing:
         # Prefer GENERATION calls (actual LLM invocations) and order by
@@ -1214,7 +1214,6 @@ def list_agent_task_runs(
         serving_mode=serving_mode,
     )
 
-    # Derive the Project scope.
     if project:
         authorize_project_request(request, session, project)
         project_ids: list[str] | None = [project]

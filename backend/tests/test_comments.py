@@ -1,22 +1,6 @@
 """
 Tests for the comments API.
 
-Test cases:
-1. Create comment on trace
-2. Create comment with missing fields returns 400
-3. Create comment with empty content returns 400
-4. List comments for an object
-5. List comments returns empty for unknown object
-6. Delete comment removes it
-7. Delete nonexistent comment returns 404
-8. Toggle reaction adds reaction
-9. Toggle reaction again removes reaction (toggle off)
-10. Toggle reaction on nonexistent comment returns 404
-11. Toggle reaction with missing fields returns 400
-12. Get comment counts for multiple objects
-13. Get comment counts with empty IDs returns empty
-14. Delete comment also deletes its reactions
-
 A comment's Project is derived from its target, so every test
 target below is seeded as a real run/observation row in ``proj-1``.
 """

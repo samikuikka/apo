@@ -162,7 +162,6 @@ async def get_trace_scores(
 
     Returns both quality and aggregate metrics.
     """
-    # Require readable Project membership.
     enforce_project_read_from_request(request, session, project)
     metrics = get_scores_for_trace(session, trace_id, project)
     return [_metric_to_score_response(m, trace_id=trace_id) for m in metrics]
@@ -195,7 +194,9 @@ async def create_bulk_scores(
             http_request,
             session,
             candidates,
-            not_found_detail="Run not found",
+            not_found_detail=(
+                "Call not found" if request.observation_id else "Run not found"
+            ),
         )
     created = 0
     errors: list[str] = []
@@ -252,7 +253,6 @@ async def list_score_configs(
 
     Returns non-archived score configs, optionally filtered by project.
     """
-    # Scope by readable Projects.
     if project:
         enforce_project_read_from_request(request, session, project)
         project_ids: list[str] | None = [project]

@@ -35,10 +35,6 @@ _ROLE_RANK: Final[dict[str, int]] = {"viewer": 0, "member": 1, "admin": 2, "owne
 _VALID_ROLES: Final[frozenset[str]] = frozenset(_ROLE_RANK.keys())
 
 
-# ---------------------------------------------------------------------------
-# Loading helpers
-# ---------------------------------------------------------------------------
-
 
 def get_project_membership(
     session: Session, project_id: str, user_id: str
@@ -97,10 +93,6 @@ def count_owners(session: Session, project_id: str) -> int:
     )
     return len(list(session.exec(statement).all()))
 
-
-# ---------------------------------------------------------------------------
-# Authorization primitives
-# ---------------------------------------------------------------------------
 
 
 def _role_at_least(actual: str, minimum: str) -> bool:
@@ -255,10 +247,6 @@ def list_readable_projects_from_request(
     return readable_project_ids_for_request(request, session)
 
 
-# ---------------------------------------------------------------------------
-# Canonical Project authorization policy
-# ---------------------------------------------------------------------------
-
 _RELEASE_PROFILES: Final[frozenset[str]] = frozenset({"local", "server"})
 
 
@@ -330,13 +318,11 @@ def authorize_project_request(
 
     auth_method = _request_auth_method(request)
 
-    # API keys: enforce exact project binding first, then recheck membership.
     if auth_method == "api_key":
         return _authorize_api_key_request(
             request, session, project_id, minimum_role=minimum_role
         )
 
-    # Session / unauthenticated request.
     user_id = _request_user_id(request)
 
     if not user_id:
@@ -347,11 +333,9 @@ def authorize_project_request(
             return _legacy_owner_membership(project_id, "dev")
         raise HTTPException(status_code=401, detail="Authentication required")
 
-    # Does the project exist?
     if session.get(ProjectDB, project_id) is None:
         if _is_release_profile():
             raise HTTPException(status_code=404, detail="Project not found")
-        # Development: legacy owner fallback for ad-hoc project names.
         return _legacy_owner_membership(project_id, user_id)
 
     membership = get_project_membership(session, project_id, user_id)
@@ -380,8 +364,15 @@ def first_authorized_candidate_project(
     owner: every owner is a candidate, and the first one the caller can
     act in wins. No authorized candidate raises 404 with the caller's
     ``not_found_detail`` so the other owners' existence stays opaque.
+
+    The demo project is never a candidate: its authorization returns a
+    synthetic viewer without honoring the role floor, so as a candidate
+    it would win every id collision while demo writes are rejected by
+    the demo guard anyway.
     """
     for project in candidate_projects:
+        if project == DEMO_PROJECT_ID:
+            continue
         try:
             _ = authorize_project_request(
                 request, session, project, minimum_role="member"
@@ -429,7 +420,6 @@ def _authorize_api_key_request(
             status_code=403, detail="API key is not bound to this project"
         )
 
-    # The project must exist for an API key to authorize against it.
     if session.get(ProjectDB, project_id) is None:
         if _is_release_profile():
             raise HTTPException(status_code=404, detail="Project not found")
@@ -506,10 +496,6 @@ def readable_project_ids_for_request(
     return list_projects_for_user(session, user_id)
 
 
-# ---------------------------------------------------------------------------
-# Permission derivation
-# ---------------------------------------------------------------------------
-
 
 def compute_permissions(role: str | None) -> ProjectPermissionSummary:
     """Derive a permission summary from a project role.
@@ -560,7 +546,6 @@ def compute_permissions(role: str | None) -> ProjectPermissionSummary:
             can_run_tasks=True,
             can_edit_scores=True,
         )
-    # Unknown role -> treat as no permissions
     return ProjectPermissionSummary(
         role=None,
         can_manage_project=False,
@@ -569,10 +554,6 @@ def compute_permissions(role: str | None) -> ProjectPermissionSummary:
         can_edit_scores=False,
     )
 
-
-# ---------------------------------------------------------------------------
-# Mutation helpers
-# ---------------------------------------------------------------------------
 
 
 def _validate_role(role: str) -> None:
@@ -698,7 +679,6 @@ def update_member_role(
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
 
-    # Promotion to owner is owner-only.
     if new_role == "owner" and actor_role != "owner":
         raise HTTPException(
             status_code=403,
@@ -789,10 +769,6 @@ def _pause_source_owned_schedules_for_user(
         session.add(schedule)
     session.flush()
 
-
-# ---------------------------------------------------------------------------
-# Serialization
-# ---------------------------------------------------------------------------
 
 
 def to_member_summary(

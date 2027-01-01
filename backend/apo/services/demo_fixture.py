@@ -36,6 +36,7 @@ from ..models.db import (
     AgentTaskRunDB,
     AgentTaskScheduleDB,
     AgentTaskScheduleOccurrenceDB,
+    CallMetricDB,
     LoggedCallDB,
     OtlpIngestBatchDB,
     OtlpSpanDB,
@@ -53,7 +54,6 @@ from .project_memberships import DEMO_PROJECT_ID
 
 DEFAULTS_PATH = Path(__file__).resolve().parents[1] / "data" / "demo-workspace-v1.json.gz"
 
-# The inert author behind demo activity rows.
 DEMO_USER_ID = "demo-user"
 
 SCHEMA_VERSION = 1
@@ -695,6 +695,11 @@ def _clear_demo_data(session: Session) -> None:
     # Trace-keyed tables pair on project: capture merges rows into the
     # fixture with verbatim ids, so a scratch capture project shares the
     # demo's trace ids and an id-only delete would eat its rows here.
+    _delete_where(
+        session,
+        CallMetricDB,
+        col(CallMetricDB.project) == DEMO_PROJECT_ID,
+    )
     _delete_where(
         session,
         RunMetricDB,

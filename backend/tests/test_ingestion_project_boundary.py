@@ -228,6 +228,38 @@ class TestLegacyIngestionBoundary:
         )
         assert metrics == []
 
+    def test_session_score_never_lands_in_the_demo_project(
+        self, session: Session, make_authed_client: Any
+    ) -> None:
+        # The demo authorizes everyone as a viewer without honoring the
+        # member floor, so a demo-owned trace must not resolve as the
+        # score's Project for a session caller.
+        _seed_world(session)
+        _seed_run(session, trace_id="trace-demo-score", project="demo")
+        client = make_authed_client(_USER_BOB, session)
+
+        response = client.post(
+            "/api/v1/ingestion",
+            json={
+                "batch": [
+                    _run_event(
+                        "evt-demo-score",
+                        "score-create",
+                        {"trace_id": "trace-demo-score", "name": "q", "value": 1},
+                    )
+                ]
+            },
+        )
+
+        assert response.status_code == 200
+        assert len(response.json()["errors"]) == 1
+        metrics = list(
+            session.exec(
+                select(RunMetricDB).where(RunMetricDB.run_id == "trace-demo-score")
+            ).all()
+        )
+        assert metrics == []
+
     def test_call_update_cannot_touch_other_projects_span(
         self, session: Session, make_api_key_client: Any
     ) -> None:

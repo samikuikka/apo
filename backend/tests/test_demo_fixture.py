@@ -32,6 +32,7 @@ from apo.models.db import (
     AgentTaskScheduleDB,
     AgentTaskScheduleOccurrenceDB,
     AgentTaskTestResultCorrectionDB,
+    CallMetricDB,
     LoggedCallDB,
     ProjectDB,
     ProjectTaskInventoryDB,
@@ -259,7 +260,6 @@ class TestFixtureLoads:
     def test_schedule_and_occurrences(self, session: Session) -> None:
         schedule = session.get(AgentTaskScheduleDB, "demo-schedule-weekly")
         assert schedule is not None
-        # The demo is read-only: schedules always load disabled.
         assert schedule.enabled is False
         assert schedule.next_run_at is None
 
@@ -303,7 +303,6 @@ class TestFixtureLoads:
     def test_otel_replay_claims_and_projects(self, session: Session) -> None:
         run = session.get(AgentTaskRunDB, "demo-run-001")
         assert run is not None
-        # The atomic claim filled the trace link during replay.
         assert run.trace_run_id is not None
         assert run.trace_persistence_status == "persisted"
 
@@ -354,7 +353,6 @@ class TestReconcileSemantics:
         assert run is not None
         assert run.status == "passed"
 
-        # The original file reloads back just as cleanly (full replace).
         assert _load(session) is True
         run = session.get(AgentTaskRunDB, "demo-run-001")
         assert run is not None
@@ -393,6 +391,24 @@ class TestReconcileSemantics:
                 metric_type="aggregate",
             )
         )
+        session.add(
+            CallMetricDB(
+                call_id="copy-call-1",
+                project="capture-copy",
+                metric_name="helpfulness",
+                metric_type="quality",
+            )
+        )
+        # The fixture never seeds call scores, so a demo-project row here
+        # can only be a stray write; the reload must clear it.
+        session.add(
+            CallMetricDB(
+                call_id="copy-call-1",
+                project=DEMO_PROJECT_ID,
+                metric_name="helpfulness",
+                metric_type="quality",
+            )
+        )
         source = session.exec(
             select(ProjectTaskSourceDB).where(
                 ProjectTaskSourceDB.project == DEMO_PROJECT_ID
@@ -405,7 +421,6 @@ class TestReconcileSemantics:
 
         assert _load(session) is True
 
-        # The copy survives all three trace-keyed tables...
         assert (
             session.exec(
                 select(RunDB).where(
@@ -426,7 +441,21 @@ class TestReconcileSemantics:
             ).first()
             is not None
         )
-        # ...while the demo project's own rows were replaced wholesale.
+        assert (
+            session.exec(
+                select(CallMetricDB).where(CallMetricDB.project == "capture-copy")
+            ).first()
+            is not None
+        )
+        assert (
+            session.exec(
+                select(CallMetricDB).where(
+                    CallMetricDB.call_id == "copy-call-1",
+                    CallMetricDB.project == DEMO_PROJECT_ID,
+                )
+            ).first()
+            is None
+        )
         assert session.get(AgentTaskRunDB, "demo-run-001") is not None
 
     def test_malformed_fixture_fails_hard(self, session: Session, tmp_path: Path) -> None:
