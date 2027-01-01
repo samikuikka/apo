@@ -35,7 +35,6 @@ def _seed_user(session: Session, user_id: str) -> None:
 
 @pytest.fixture
 def app_client():
-    """Create a test client with auth bypass."""
     init_db()
     from apo.api import app
     from apo.db import get_session
@@ -47,7 +46,8 @@ def app_client():
 
     app.dependency_overrides[get_session] = get_session_override
 
-    # Bypass auth by setting OPTIMIZER_DEV
+    # AUTH_SECRET="" is open-dev mode: requests carry no identity and
+    # authorize through the legacy owner fallback.
     with patch.dict("os.environ", {"AUTH_SECRET": ""}):
         client = TestClient(app)
         yield client
@@ -68,11 +68,7 @@ def clean_db():
 
 
 class TestTraceScoreAPI:
-    """POST /api/v1/traces/{trace_id}/scores — creates a trace-level score."""
-
     def test_create_trace_score(self, app_client: TestClient):
-        """A trace-level score creates a RunMetricDB row."""
-        # First create a run
         with Session(engine) as s:
             s.add(RunDB(id="score-test-trace", project="default", environment="default", created_at=_NOW))
             s.commit()
@@ -101,7 +97,6 @@ class TestTraceScoreAPI:
             assert len(metrics) == 1
 
     def test_create_categorical_score(self, app_client: TestClient):
-        """A categorical score stores the string value."""
         with Session(engine) as s:
             s.add(RunDB(id="cat-test-trace", project="default", environment="default", created_at=_NOW))
             s.commit()
@@ -119,7 +114,6 @@ class TestTraceScoreAPI:
         assert response.status_code == 200
 
     def test_create_boolean_score(self, app_client: TestClient):
-        """A boolean score stores the value."""
         with Session(engine) as s:
             s.add(RunDB(id="bool-test-trace", project="default", environment="default", created_at=_NOW))
             s.commit()
@@ -202,13 +196,27 @@ class TestSessionScoreProject:
         assert metric is not None
         assert metric.project == "proj-2"
 
+    def test_bulk_observation_score_reports_call_not_found(
+        self, session: Session, make_authed_client
+    ) -> None:
+        _seed_user(session, "user-b")
+        _ = seed_project_for_user(session, "user-b", project_id="proj-2")
+        session.commit()
+
+        authed = make_authed_client("user-b", session)
+        resp = authed.post(
+            "/api/v1/scores/bulk",
+            json={
+                "observation_id": "missing-call",
+                "scores": [{"name": "q", "value": 1.0}],
+            },
+        )
+        assert resp.status_code == 404
+        assert resp.json()["detail"] == "Call not found"
+
 
 class TestObservationScoreAPI:
-    """POST /api/v1/observations/{span_id}/scores — creates a span-level score."""
-
     def test_create_observation_score(self, app_client: TestClient):
-        """An observation-level score creates a CallMetricDB row."""
-        # Create a run + call first
         with Session(engine) as s:
             s.add(RunDB(id="obs-test-trace", project="default", environment="default", created_at=_NOW))
             s.add(LoggedCallDB(  # pyright: ignore[reportCallIssue]

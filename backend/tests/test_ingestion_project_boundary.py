@@ -28,8 +28,8 @@ from apo.models.db import (
 
 _PROJECT_A = "proj-ing-a"
 _PROJECT_B = "proj-ing-b"
-_USER_ALICE = "user-ing-alice"  # owner of A and B (multi-project creator)
-_USER_BOB = "user-ing-bob"  # member of B only
+_USER_ALICE = "user-ing-alice"
+_USER_BOB = "user-ing-bob"
 
 
 def _seed_user(session: Session, user_id: str) -> UserDB:
@@ -259,6 +259,32 @@ class TestLegacyIngestionBoundary:
             ).all()
         )
         assert metrics == []
+
+    def test_session_run_create_never_lands_in_the_demo_project(
+        self, session: Session, make_authed_client: Any
+    ) -> None:
+        # The demo authorizes everyone as a viewer without honoring the
+        # member floor, so a declared demo Project must not resolve as
+        # the run-create write target for a session caller.
+        _seed_world(session)
+        client = make_authed_client(_USER_BOB, session)
+
+        response = client.post(
+            "/api/v1/ingestion",
+            json={
+                "batch": [
+                    _run_event(
+                        "evt-demo-run",
+                        "run-create",
+                        {"id": "trace-demo-run", "project": "demo"},
+                    )
+                ]
+            },
+        )
+
+        assert response.status_code == 200
+        assert len(response.json()["errors"]) == 1
+        assert _runs_in_project(session, "demo") == []
 
     def test_call_update_cannot_touch_other_projects_span(
         self, session: Session, make_api_key_client: Any

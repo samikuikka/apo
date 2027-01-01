@@ -19,6 +19,7 @@ from ...models.db import OtlpSpanDB
 from ...services.project_memberships import (
     enforce_project_read_from_request,
     enforce_project_role_from_request,
+    first_authorized_candidate_project,
     list_readable_projects_from_request,
 )
 from ...services.projection_io import hydrate_calls_from_spans
@@ -72,10 +73,7 @@ _EVENT_TYPE_KEY = col(LoggedCallDB.meta)["eventType"].as_string()
 @router.patch("/{run_id}/bookmark")
 def toggle_bookmark(run_id: str, http_request: Request, session: Session = Depends(get_session)):
     """Toggle bookmark state for a run."""
-    run = require_run_not_demo(session, run_id)
-    _ = enforce_project_role_from_request(
-        http_request, session, run.project, minimum_role="member"
-    )
+    run = _run_for_caller_write(http_request, session, run_id)
     run.bookmarked = not run.bookmarked
     session.commit()
     session.refresh(run)
@@ -123,16 +121,7 @@ def update_run(
 ):
     """Patch run completion state. Marking completion stores duration and
     recalculates aggregate metrics from the run's calls."""
-    run = require_run_not_demo(session, run_id)
-
-    _validate_trace_write_access(http_request, session, run_id, run.project)
-    # For non-service-token callers, require member on the derived Project:
-    # the same floor as the other run writes (bookmark, corrections,
-    # custom metrics). Viewers can read traces, never mutate them.
-    if getattr(http_request.state, "auth_method", None) != "service_token":
-        _ = enforce_project_role_from_request(
-            http_request, session, run.project, minimum_role="member"
-        )
+    run = _run_for_caller_write(http_request, session, run_id)
 
     if request.completed:
         run.completed_at = datetime.now(timezone.utc)
@@ -175,6 +164,32 @@ def _validate_trace_write_access(
     )
     if task_run is None or task_run.trace_run_id != run_id:
         raise HTTPException(status_code=403, detail="Service token run mismatch")
+
+
+def _run_for_caller_write(
+    http_request: Request, session: Session, run_id: str
+) -> RunDB:
+    """The run copy this caller may write, or an opaque 404.
+
+    Trace ids collide across projects (a capture of the demo keeps the
+    demo's verbatim ids, and the demo copy sorts first), so an id-only
+    lookup can resolve another project's copy and 403 the caller's own
+    run behind the demo read-only guard. Service tokens scope to the
+    bound project; every other caller gets the first copy they can act
+    in as a member.
+    """
+    if getattr(http_request.state, "auth_method", None) == "service_token":
+        token_project = getattr(http_request.state, "project", None)
+        run = require_run_not_demo(session, run_id, token_project)
+        _validate_trace_write_access(http_request, session, run_id, run.project)
+        return run
+    project = first_authorized_candidate_project(
+        http_request,
+        session,
+        session.exec(select(RunDB.project).where(RunDB.id == run_id)).all(),
+        not_found_detail="Run not found",
+    )
+    return require_run_not_demo(session, run_id, project)
 
 
 def _enforce_project_read(request: Request, session: Session, project: str) -> None:
@@ -555,10 +570,7 @@ def post_custom_metrics(
 ):
     """Append API-sourced quality metrics to a run, returning per-metric
     success/error results. Project member only; demo excluded."""
-    _run = require_run_not_demo(session, run_id)
-    _ = enforce_project_role_from_request(
-        http_request, session, _run.project, minimum_role="member"
-    )
+    _run = _run_for_caller_write(http_request, session, run_id)
 
     results_count = 0
     errors: list[dict[str, str]] = []

@@ -468,7 +468,6 @@ UNREFERENCED_REVISION_GRACE_DAYS = 30
 def reap_unreferenced_task_definition_revisions(
     session: Session, cutoff: datetime
 ) -> int:
-    """Delete eval revisions nothing points at, older than ``cutoff``."""
     if not table_exists(session, "task_definition_revisions"):
         return 0
     result = cast(
@@ -575,8 +574,6 @@ _EVIDENCE_CANDIDATES_SQL = text(
 def _evidence_candidates(
     session: Session, project: str, cutoff: datetime
 ) -> list[tuple[str, str | None]]:
-    """Runs in ``project`` older than ``cutoff`` whose evidence would expire:
-    still holding evidence, not bookmark-protected."""
     raw = cast(
         "list[tuple[object, ...]]",
         cast(object, session.execute(_EVIDENCE_CANDIDATES_SQL, {"c": cutoff, "p": project}).all()),
@@ -728,7 +725,6 @@ def _delete_old_runs(session: Session, cutoff: datetime) -> int:
         return 0
 
     def _exec_in(sql: str, ids: list[str]) -> int:
-        # expanding bindparam turns ``IN :ids`` into one bind per value.
         stmt = text(sql).bindparams(bindparam("ids", expanding=True))
         result = cast(CursorResult[Any], session.execute(stmt, {"ids": ids}))
         return result.rowcount or 0
@@ -768,7 +764,6 @@ def _old_batch_ids(session: Session, cutoff: datetime) -> list[str]:
 
 
 def _exec_in(session: Session, sql: str, params: dict[str, Any]) -> int:
-    """Run one ``IN :ids`` statement (expanding bindparam) and return rowcount."""
     stmt = text(sql).bindparams(bindparam("ids", expanding=True))
     result = cast(CursorResult[Any], session.execute(stmt, params))
     return result.rowcount or 0
@@ -801,7 +796,6 @@ def delete_agent_task_rows(session: Session, run_ids: list[str]) -> int:
             "DELETE FROM agent_task_result_evidence WHERE task_run_id IN :ids",
             {"ids": run_ids},
         )
-    # attempts FK task_runs; remove them first.
     if table_exists(session, "task_execution_attempts"):
         deleted += _exec_in(
             session,
@@ -815,7 +809,6 @@ def delete_agent_task_rows(session: Session, run_ids: list[str]) -> int:
             "DELETE FROM agent_task_check_reports WHERE run_id IN :ids",
             {"ids": run_ids},
         )
-    # Rejudge judgments and corrected tests FK task_runs the same way.
     if table_exists(session, "agent_task_judgments"):
         deleted += _exec_in(
             session,
@@ -1506,7 +1499,6 @@ def run_retention_cleanup() -> dict[str, int]:
 
 
 def get_db_size_info() -> dict[str, object]:
-    """Report the current DB footprint. SQLite-only stats are best-effort."""
     info: dict[str, object] = {"dialect": "sqlite" if is_sqlite() else "postgres"}
     if not is_sqlite():
         return info
@@ -1610,8 +1602,6 @@ class MaintenanceWindow:
 
 MAINTENANCE_WINDOW_START_HOUR_ENV = "APO_MAINTENANCE_WINDOW_START_HOUR"
 MAINTENANCE_WINDOW_END_HOUR_ENV = "APO_MAINTENANCE_WINDOW_END_HOUR"
-# 03:00 to 05:00 UTC. Installations whose quiet hours fall elsewhere move it
-# with the two variables above.
 DEFAULT_MAINTENANCE_WINDOW = MaintenanceWindow(start_hour=3, end_hour=5)
 
 # One pass per day. Short enough to keep the DB bounded, long enough to
@@ -1766,7 +1756,6 @@ def _utcnow() -> datetime:
 
 
 def _parse_hour(name: str, raw: str | None, default: int) -> int:
-    """Parse an hour of the day (0 to 23). Missing means ``default``."""
     if raw is None:
         return default
     raw = raw.strip()

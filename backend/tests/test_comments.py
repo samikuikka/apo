@@ -32,7 +32,6 @@ def _seed_user(session: Session, user_id: str) -> None:
 
 @pytest.fixture(autouse=True)
 def seed_comment_targets(db_schema) -> None:
-    """Seed the run/observation rows the tests comment on (project proj-1)."""
     from tests.conftest import engine
 
     now = datetime.now(timezone.utc)

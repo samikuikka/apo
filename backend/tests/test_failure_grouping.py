@@ -306,6 +306,28 @@ def test_non_member_denied_all_failure_grouping_routes(
     assert outsider.delete(f"{resolutions}/res_x").status_code == 403
 
 
+def test_demo_project_rejects_failure_grouping_writes(
+    make_authed_client: MakeAuthedClient, session: Session
+) -> None:
+    # The demo authorizes everyone as a viewer without honoring the
+    # member floor, so the write guard must be the demo check itself.
+    authed = make_authed_client("u-anyone", session)
+    demo_settings = "/v1/projects/demo/failure-grouping/settings"
+    assert authed.get(demo_settings).status_code == 200
+    response = authed.put(
+        demo_settings, json={"api_key": "sk-test", "enabled": True}
+    )
+    assert response.status_code == 403
+    assert session.get(FailureGroupingSettingsDB, "demo") is None
+    demo_refresh = "/v1/projects/demo/failure-grouping/refresh"
+    assert authed.post(demo_refresh, json={"last": 10}).status_code == 403
+    demo_resolutions = "/v1/projects/demo/failure-grouping/resolutions"
+    assert (
+        authed.post(demo_resolutions, json={"group_name": "x"}).status_code == 403
+    )
+    assert authed.delete(f"{demo_resolutions}/res_x").status_code == 403
+
+
 class TestRefresh:
     def test_plain_refresh_skips_old_runs_before_enabled_at(
         self,
@@ -406,15 +428,21 @@ class TestRefresh:
         self, make_authed_client: MakeAuthedClient, session: Session
     ) -> None:
         _seed(session)
-        # 12:30 UTC must match a cutoff of 14:00+02:00 (which is 12:00 UTC).
-        base = datetime(2026, 12, 2, 12, 30, tzinfo=timezone.utc)
+        # The window bounds every scope (default 30 days), so the runs are
+        # seeded relative to now; a fixed date ages out of the window.
+        base = datetime.now(timezone.utc).replace(microsecond=0)
         _seed_failed_run(session, "r-after", completed_at=base)
         _seed_failed_run(session, "r-before", completed_at=base - timedelta(hours=1))
         authed = make_authed_client("u1", session)
         _enable(authed)
 
+        # 30 minutes before base, expressed with a +02:00 offset: it must
+        # filter as its UTC instant, so r-after matches and r-before does not.
+        since = (base - timedelta(minutes=30)).astimezone(
+            timezone(timedelta(hours=2))
+        )
         preview = _json_dict(
-            authed.post(PREVIEW, json={"since": "2026-12-02T14:00:00+02:00"})
+            authed.post(PREVIEW, json={"since": since.isoformat()})
         )
         assert preview["matched_runs"] == 1
 
