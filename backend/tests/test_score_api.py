@@ -1,4 +1,4 @@
-# pyright: reportAny=false, reportDeprecated=false, reportUnknownArgumentType=false, reportUnknownVariableType=false, reportUnusedCallResult=false, reportUnusedImport=false
+# pyright: reportAny=false, reportDeprecated=false, reportUnknownArgumentType=false, reportUnknownVariableType=false, reportUnusedCallResult=false, reportUnusedImport=false, reportUnknownParameterType=false, reportMissingParameterType=false, reportUnknownMemberType=false
 
 """Tests for the Score domain API.
 
@@ -11,12 +11,26 @@ directly via an API call, not by encoding them as fake spans.
 import pytest
 from datetime import datetime, timezone
 from fastapi.testclient import TestClient
-from sqlmodel import Session, text
+from sqlmodel import Session, select, text
 
 from apo.db import engine, init_db
-from apo.models.db import RunDB, LoggedCallDB, RunMetricDB, CallMetricDB
+from apo.models.db import RunDB, LoggedCallDB, RunMetricDB, CallMetricDB, UserDB
+
+from .conftest import seed_project_for_user
 
 _NOW = datetime.now(timezone.utc)
+
+
+def _seed_user(session: Session, user_id: str) -> None:
+    session.add(
+        UserDB(
+            id=user_id,
+            email=f"{user_id}@test",
+            name=user_id,
+            password_hash="x",
+        )
+    )
+    session.flush()
 
 
 @pytest.fixture
@@ -121,6 +135,72 @@ class TestTraceScoreAPI:
         )
 
         assert response.status_code == 200
+
+
+class TestSessionScoreProject:
+    """Session score writes resolve the Project from the target's owners."""
+
+    def test_session_score_cannot_land_in_the_demo_project(
+        self, session: Session, make_authed_client
+    ) -> None:
+        # The demo authorizes everyone as a viewer without honoring the
+        # member floor, so as a candidate it would win and the score row
+        # would land in the read-only demo project.
+        _seed_user(session, "user-b")
+        _ = seed_project_for_user(session, "user-b", project_id="proj-2")
+        session.add(
+            RunDB(
+                id="demo-only-trace",
+                project="demo",
+                environment="default",
+                created_at=_NOW,
+            )
+        )
+        session.commit()
+
+        authed = make_authed_client("user-b", session)
+        resp = authed.post(
+            "/api/v1/traces/demo-only-trace/scores",
+            json={"name": "helpfulness", "value": 1.0, "source": "EVAL"},
+        )
+        assert resp.status_code == 404
+        assert (
+            session.exec(
+                select(RunMetricDB).where(
+                    RunMetricDB.run_id == "demo-only-trace",
+                    RunMetricDB.project == "demo",
+                )
+            ).first()
+            is None
+        )
+
+    def test_member_score_lands_in_the_callers_own_project_when_demo_shares_the_id(
+        self, session: Session, make_authed_client
+    ) -> None:
+        _seed_user(session, "user-b")
+        _ = seed_project_for_user(session, "user-b", project_id="proj-2")
+        for project in ("demo", "proj-2"):
+            session.add(
+                RunDB(
+                    id="shared-score-trace",
+                    project=project,
+                    environment="default",
+                    created_at=_NOW,
+                )
+            )
+        session.commit()
+
+        authed = make_authed_client("user-b", session)
+        resp = authed.post(
+            "/api/v1/traces/shared-score-trace/scores",
+            json={"name": "helpfulness", "value": 1.0, "source": "EVAL"},
+        )
+        assert resp.status_code == 200
+        metric = session.exec(
+            select(RunMetricDB).where(RunMetricDB.run_id == "shared-score-trace")
+        ).first()
+        assert metric is not None
+        assert metric.project == "proj-2"
 
 
 class TestObservationScoreAPI:

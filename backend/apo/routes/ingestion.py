@@ -35,7 +35,10 @@ from ..services.legacy_adapter import (
     ingest_call_create_to_canonical,
     ingest_call_update_to_canonical,
 )
-from ..services.project_memberships import authorize_project_request
+from ..services.project_memberships import (
+    authorize_project_request,
+    first_authorized_candidate_project,
+)
 from ..services.run_events import emit_task_run_trace_claimed
 from ..services.trace_ownership import claim_trace
 
@@ -191,18 +194,14 @@ def authorized_score_project(
             raise HTTPException(status_code=403, detail="Invalid credential context")
         return credential_project
 
-    candidates = _score_target_projects(
-        session, trace_id=trace_id, observation_id=observation_id
+    return first_authorized_candidate_project(
+        request,
+        session,
+        _score_target_projects(
+            session, trace_id=trace_id, observation_id=observation_id
+        ),
+        not_found_detail="Score target not found",
     )
-    for project in candidates:
-        try:
-            _ = authorize_project_request(
-                request, session, project, minimum_role="member"
-            )
-        except HTTPException:
-            continue
-        return project
-    raise ValueError("Score target not found")
 
 
 def _score_target_projects(

@@ -652,6 +652,8 @@ async def expire_run_evidence(
         run_ids = [run_id for run_id, _ in candidates]
         trace_ids = [t for _, t in candidates if t]
 
+        # Stored objects go first, while their manifest rows still name the
+        # storage keys; after the manifest delete below the keys are lost.
         await delete_deliverable_objects_for_runs(session, run_ids)
 
         if table_exists(session, "agent_task_deliverables"):

@@ -1,8 +1,4 @@
-"""
-Comment management API for traces and observations.
-
-Supports creating, listing, deleting comments, and toggling emoji reactions.
-"""
+"""Comment management API for traces and observations."""
 
 # pyright: reportCallInDefaultInitializer=false, reportUnknownMemberType=false, reportUnknownArgumentType=false, reportAttributeAccessIssue=false, reportUnknownVariableType=false
 
@@ -16,7 +12,6 @@ from ..db import get_session
 from ..models.db import CommentDB, CommentReactionDB, LoggedCallDB, RunDB
 from ..services.demo_workspace import require_project_not_demo
 from ..services.project_memberships import (
-    DEMO_PROJECT_ID,
     authorize_project_request,
     first_authorized_candidate_project,
     readable_project_ids_for_request,
@@ -153,7 +148,6 @@ async def delete_comment(
     if not comment:
         raise HTTPException(status_code=404, detail="Comment not found")
 
-    # Enforce membership on the comment's derived Project.
     try:
         membership = authorize_project_request(request, session, comment.project_id)
     except HTTPException as exc:
@@ -208,7 +202,6 @@ async def toggle_reaction(
     if not comment:
         raise HTTPException(status_code=404, detail="Comment not found")
 
-    # Enforce membership on the comment's derived Project.
     try:
         _ = authorize_project_request(request, session, comment.project_id)
     except HTTPException as exc:
@@ -266,7 +259,6 @@ async def get_comment_counts(
     if not ids:
         return {}
 
-    # Scope by readable Projects.
     query = (
         select(CommentDB.object_id, func.count())
         .where(CommentDB.object_id.in_(ids))  # type: ignore[union-attr]
@@ -329,10 +321,6 @@ def _comment_target_projects(
     route authorizes against each; unknown types are denied (400), a
     target no owner authorizes is denied (404): fail closed rather than
     guessing a Project.
-
-    The demo project is never a candidate: it authorizes everyone as a
-    viewer, so it would win every id collision while the write then dies
-    on the demo guard below.
     """
     if object_type == "trace":
         owners = session.exec(
@@ -346,4 +334,4 @@ def _comment_target_projects(
         raise HTTPException(
             status_code=400, detail="object_type must be 'trace' or 'observation'"
         )
-    return [p for p in dict.fromkeys(owners) if p != DEMO_PROJECT_ID]
+    return list(dict.fromkeys(owners))
