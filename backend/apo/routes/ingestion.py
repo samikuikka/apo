@@ -27,6 +27,7 @@ from ..models.schemas import (
     IngestionResponse,
     IngestionError,
 )
+from ..services.demo_workspace import require_project_not_demo
 from ..services.ingestion import (
     process_score_create,
 )
@@ -137,8 +138,7 @@ def _optional_str(value: object) -> str | None:
 def _declared_project(body: dict[str, object]) -> str | None:
     """The Project an event body claims to target, if any.
 
-    A declared Project narrows the write; it never authorizes it
-   .
+    A declared Project narrows the write; it never authorizes it.
     """
     return _optional_str(body.get("project"))
 
@@ -156,7 +156,10 @@ def authorized_ingestion_project(
       field land in the key's Project).
     - Session: the declared Project (or ``default``) must be authorized at
       member role — development-profile open behavior is preserved by
-      ``authorize_project_request``.
+      ``authorize_project_request``. The demo Project is rejected first:
+      its authorization returns a synthetic viewer without honoring the
+      role floor, so without the guard every session caller could write
+      into the read-only demo.
     """
     auth_method = getattr(request.state, "auth_method", None)
     if auth_method in ("api_key", "service_token", "attempt_token"):
@@ -168,6 +171,7 @@ def authorized_ingestion_project(
         return credential_project
 
     target = declared if declared is not None else "default"
+    require_project_not_demo(target)
     _ = authorize_project_request(request, session, target, minimum_role="member")
     return target
 

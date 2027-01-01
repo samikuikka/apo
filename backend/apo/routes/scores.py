@@ -285,7 +285,6 @@ def _metric_to_score_response(
     trace_id: str | None = None,
     observation_id: str | None = None,
 ) -> ScoreResponse:
-    """Convert a metric DB object to a ScoreResponse."""
     return ScoreResponse(
         id=metric.id or 0,
         trace_id=trace_id,

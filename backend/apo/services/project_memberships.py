@@ -39,7 +39,6 @@ _VALID_ROLES: Final[frozenset[str]] = frozenset(_ROLE_RANK.keys())
 def get_project_membership(
     session: Session, project_id: str, user_id: str
 ) -> ProjectMembershipDB | None:
-    """Return the membership row, or ``None`` if the user is not a member."""
     statement = select(ProjectMembershipDB).where(
         ProjectMembershipDB.project_id == project_id,
         ProjectMembershipDB.user_id == user_id,
@@ -50,7 +49,6 @@ def get_project_membership(
 def list_memberships_for_project(
     session: Session, project_id: str
 ) -> list[ProjectMembershipDB]:
-    """Return every membership row for ``project_id``."""
     statement = select(ProjectMembershipDB).where(
         ProjectMembershipDB.project_id == project_id
     )
@@ -58,7 +56,6 @@ def list_memberships_for_project(
 
 
 def list_projects_for_user(session: Session, user_id: str) -> list[str]:
-    """Return project IDs the user has any membership in."""
     statement = select(ProjectMembershipDB.project_id).where(
         ProjectMembershipDB.user_id == user_id
     )
@@ -105,7 +102,7 @@ def require_project_member(
     """Return the membership row or raise 403.
 
     The demo project is world-readable, so a synthetic read-only
-    ``member`` row is returned for any authenticated user.
+    ``viewer`` row is returned for any authenticated user.
     """
     if project_id == DEMO_PROJECT_ID:
         return _synthetic_demo_membership(user_id)
@@ -126,9 +123,9 @@ def require_project_role(
 ) -> ProjectMembershipDB:
     """Return the membership if it meets ``minimum_role``; otherwise raise 403.
 
-    The demo project never grants management roles: only the synthetic
-    ``member`` row is returned, which is enough for read endpoints that
-    use ``minimum_role="member"``.
+    The demo project never grants management or mutation roles: its
+    synthetic row is ``viewer``, which passes only viewer-floor reads —
+    a ``minimum_role="member"`` check on the demo always fails.
     """
     membership = require_project_member(session, project_id, user_id)
     if not _role_at_least(membership.role, minimum_role):
@@ -243,7 +240,6 @@ def list_readable_projects_from_request(
     request: object,
     session: Session,
 ) -> list[str] | None:
-    """Compatibility wrapper: delegate to the canonical readable-Project policy."""
     return readable_project_ids_for_request(request, session)
 
 
@@ -264,7 +260,6 @@ def _is_release_profile() -> bool:
 
 
 def _request_user_id(request: object) -> str | None:
-    """Extract the authenticated user id from request state, if any."""
     state = getattr(request, "state", None)
     user_id = getattr(state, "user_id", None) if state else None
     return str(user_id) if user_id else None
@@ -326,9 +321,6 @@ def authorize_project_request(
     user_id = _request_user_id(request)
 
     if not user_id:
-        # No credential. The legacy/open-dev owner fallback is
-        # allowed only in the explicit development profile. A release profile
-        # requires real authority — missing identity is 401.
         if not _is_release_profile():
             return _legacy_owner_membership(project_id, "dev")
         raise HTTPException(status_code=401, detail="Authentication required")
@@ -723,7 +715,6 @@ def remove_member(
     actor_id: str,
     actor_role: str,
 ) -> None:
-    """Remove a member from a project, enforcing last-owner protection."""
     membership = get_project_membership(session, project_id, user_id)
     if membership is None:
         raise HTTPException(status_code=404, detail="Membership not found")
@@ -752,7 +743,6 @@ def remove_member(
 def _pause_source_owned_schedules_for_user(
     session: Session, *, project_id: str, user_id: str
 ) -> None:
-    """Hard-pause source-owned schedules whose owner left the Project."""
     schedules = session.exec(
         select(AgentTaskScheduleDB).where(
             AgentTaskScheduleDB.project == project_id,
@@ -774,7 +764,6 @@ def _pause_source_owned_schedules_for_user(
 def to_member_summary(
     membership: ProjectMembershipDB, user: UserDB
 ) -> ProjectMemberSummary:
-    """Convert a membership row + its user into the API schema."""
     return ProjectMemberSummary(
         user_id=user.id,
         email=user.email,
@@ -788,7 +777,6 @@ def to_member_summary(
 def serialize_members(
     session: Session, project_id: str
 ) -> list[ProjectMemberSummary]:
-    """Return all members of a project as API summaries."""
     rows = list_memberships_for_project(session, project_id)
     summaries: list[ProjectMemberSummary] = []
     for membership in rows:

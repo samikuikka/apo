@@ -569,6 +569,49 @@ def test_trace_bookmark_denies_cross_project(
     assert resp.status_code in (403, 404)
 
 
+def test_trace_bookmark_uses_the_callers_own_copy_on_demo_id_collision(
+    session: Session, make_authed_client: Callable[..., TestClient]
+) -> None:
+    """A capture-shared trace id resolves to the caller's copy, not the demo's.
+
+    The demo fixture loads before any capture project, so the demo's copy of
+    a shared trace id sorts first; an id-only lookup then 403s the member's
+    own run behind the demo read-only guard.
+    """
+    from apo.models.db import RunDB
+
+    now = datetime.now(timezone.utc)
+    _seed_http_world(session)
+    session.add(
+        RunDB(
+            id="trace-shared-demo",
+            project="demo",
+            task_id="evals/trace-task",
+            created_at=now,
+        )
+    )
+    session.add(
+        RunDB(
+            id="trace-shared-demo",
+            project=_PROJECT_B,
+            task_id="evals/trace-task",
+            created_at=now,
+        )
+    )
+    session.commit()
+
+    bob_client = make_authed_client(_USER_BOB, session)
+    resp = bob_client.patch("/v1/runs/trace-shared-demo/bookmark")
+    assert resp.status_code == 200
+
+    copies = session.exec(
+        select(RunDB).where(RunDB.id == "trace-shared-demo")
+    ).all()
+    by_project = {run.project: run for run in copies}
+    assert by_project[_PROJECT_B].bookmarked is True
+    assert by_project["demo"].bookmarked is False
+
+
 # ---------------------------------------------------------------------------
 # Project deletion covers every dependent model
 # ---------------------------------------------------------------------------
@@ -892,7 +935,9 @@ def test_run_patch_denies_viewer_role(
     """A viewer-role member can read a Project's traces but must not be
     able to mutate run completion state (completed_at / duration_ms /
     call_count) — PATCH /v1/runs requires the member floor the other
-    run writes (bookmark, corrections, custom metrics) already use."""
+    run writes (bookmark, corrections, custom metrics) already use.
+    The denial is the candidate walk's opaque 404, like comments and
+    scores: a trace id's other owners stay unconfirmed."""
     from apo.models.db import RunDB
 
     now = datetime.now(timezone.utc)
@@ -909,9 +954,13 @@ def test_run_patch_denies_viewer_role(
     resp = bob_client.patch(
         f"/v1/runs/trace-a-patch", json={"completed": True, "call_count": 99}
     )
-    assert resp.status_code == 403, (
+    assert resp.status_code == 404, (
         "viewer-role callers must not be able to patch run completion state"
     )
+    run = session.exec(
+        select(RunDB).where(RunDB.id == "trace-a-patch")
+    ).one()
+    assert run.completed_at is None
 
 
 _MODEL_DOC_A = {

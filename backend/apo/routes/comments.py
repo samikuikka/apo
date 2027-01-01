@@ -1,5 +1,3 @@
-"""Comment management API for traces and observations."""
-
 # pyright: reportCallInDefaultInitializer=false, reportUnknownMemberType=false, reportUnknownArgumentType=false, reportAttributeAccessIssue=false, reportUnknownVariableType=false
 
 import uuid
@@ -278,7 +276,6 @@ async def get_comment_counts(
 def _comment_to_dict(
     comment: CommentDB, reactions: Sequence[CommentReactionDB]
 ) -> dict[str, object]:
-    """Convert a CommentDB row to a JSON-serializable dict."""
     emoji_groups: dict[str, list[str]] = {}
     for r in reactions:
         if r.emoji not in emoji_groups:

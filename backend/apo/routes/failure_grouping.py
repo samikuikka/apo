@@ -25,6 +25,7 @@ from apo.models.schemas import (
     ResolveFailureGroupRequest,
     UpdateFailureGroupingSettingsRequest,
 )
+from apo.services.demo_workspace import require_project_not_demo
 from apo.services.failure_grouping import (
     FailureGroupingError,
     RefreshAlreadyRunningError,
@@ -80,6 +81,7 @@ async def put_failure_grouping_settings(
     session: SessionDep,
 ) -> FailureGroupingSettings:
     """Configure failure grouping. Enabling without a stored key is a 422."""
+    require_project_not_demo(project_id)
     actor = authorize_project_request(
         request, session, project_id, minimum_role="member"
     )
@@ -129,6 +131,7 @@ async def refresh_failure_grouping(
     body: RefreshBodyDep = None,
 ) -> FailureGroupingState:
     """Refresh groups with the project's key over an optional scope. Poll GET."""
+    require_project_not_demo(project_id)
     _ = authorize_project_request(request, session, project_id, minimum_role="member")
     settings = get_settings(session, project_id)
     if not settings.enabled or not settings.api_key:
@@ -172,6 +175,7 @@ async def resolve_failure_group(
     session: SessionDep,
 ) -> FailureGroupingState:
     """Resolve a group, or single runs by id: they leave the map; zero model calls."""
+    require_project_not_demo(project_id)
     actor = authorize_project_request(request, session, project_id, minimum_role="member")
     # No project lock: a refresh writes only the result columns, never the resolutions.
     settings = get_settings(session, project_id)
@@ -198,6 +202,7 @@ async def reopen_failure_group(
     session: SessionDep,
 ) -> FailureGroupingState:
     """Undo a resolution: its runs return to the map."""
+    require_project_not_demo(project_id)
     _ = authorize_project_request(request, session, project_id, minimum_role="member")
     settings = get_settings(session, project_id)
     try:

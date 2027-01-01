@@ -108,7 +108,6 @@ def scratch_session_fixture(
 def empty_session_fixture(
     tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> Generator[Session, None, None]:
-    """Schema and demo project, but no fixture load yet."""
     monkeypatch.setenv("APO_DEMO_ENABLED", "true")
     engine = sa_create_engine(f"sqlite:///{tmp_path}/demo-empty.db")
     SQLModel.metadata.create_all(engine)
@@ -133,7 +132,6 @@ class TestFixtureLoads:
         inventory = session_exec_ids(session)
         assert "tasks/dabstep/dabstep-merchant-high-fraud-fine-risk" in inventory
         assert "tasks/dabstep/dabstep-issuing-country-most-transactions" in inventory
-        # The merged real-agent dataset keeps its own task family.
         assert "real-agent/documents/document-qa" in inventory
         assert "real-agent/security/security-audit" in inventory
 

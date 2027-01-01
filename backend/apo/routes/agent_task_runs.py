@@ -1,9 +1,3 @@
-"""
-Agent Task Runs API endpoints.
-
-Provides endpoints for managing batch runs and inspecting individual task runs.
-"""
-
 # pyright: reportAny=false, reportArgumentType=false, reportCallInDefaultInitializer=false, reportUnusedCallResult=false, reportUnusedImport=false
 
 import os

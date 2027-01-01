@@ -204,7 +204,6 @@ def _parse_dt(value: str | None) -> datetime | None:
 
 
 def _req_dt(value: str | None) -> datetime:
-    """Fixture timestamps on required columns; missing → epoch-stamped now."""
     return _parse_dt(value) or datetime.now(timezone.utc)
 
 
@@ -658,7 +657,6 @@ def _roll_up_counts(session: Session, batch: AgentTaskBatchRunDB) -> None:
 
 
 def _clear_demo_data(session: Session) -> None:
-    """Delete every demo-project row so the fixture can reload cleanly."""
     _delete_where(
         session,
         TaskViewDB,

@@ -339,7 +339,6 @@ def _generation_execution_summary(
 
 
 def _model_provider_pairs(run: AgentTaskRunDB) -> list[ModelProviderPair]:
-    """Decode the run's stored (model, provider/route) rollup (issue #307)."""
     return [
         ModelProviderPair.model_validate(pair)
         for pair in parse_model_providers(run.model_providers_json)
